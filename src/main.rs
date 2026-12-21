@@ -1,18 +1,23 @@
 use agents::check::check_harnesses;
-use agents::config::{config_path, load_config, write_starter_config};
+use agents::config::{UserConfig, config_path, load_config, write_starter_config};
 use agents::detect::{available_package_managers, detect_harnesses, path_entries_from_env};
-use agents::doctor::diagnose;
+use agents::doctor::{apply_fix, diagnose};
 use agents::model::{
     Diagnostic, HarnessCategory, InstallMethod, Severity, UpdateOutcome, UpdateStatus,
 };
 use agents::planner::{plan_install, plan_update};
-use agents::registry::{load_effective_registry, resolve_targets};
-use agents::runner::{execute_updates, run_command};
+use agents::registry::{
+    DEFAULT_REGISTRY_URL, RegistryOrigin, clear_registry_cache, load_base_registry_from,
+    load_effective_registry, registry_cache_path, resolve_targets, sync_registry,
+};
+use agents::runner::{RunOptions, execute_updates, run_command};
 use agents::ui;
 use anyhow::Result;
-use clap::{Args, Parser, Subcommand, ValueEnum};
+use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
+use clap_complete::{Shell, generate};
 use console::style;
-use std::io::IsTerminal;
+use std::collections::HashMap;
+use std::io::{self, IsTerminal, Write};
 use std::process::ExitCode;
 
 #[derive(Parser)]
@@ -41,6 +46,10 @@ enum Commands {
     Doctor(DoctorArgs),
     /// Manage user configuration (~/.config/agents/config.toml)
     Config(ConfigArgs),
+    /// Sync or inspect the cached remote harness registry
+    Registry(RegistryArgs),
+    /// Generate shell completion scripts
+    Completions(CompletionsArgs),
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -67,6 +76,15 @@ struct UpdateArgs {
     /// Filter by category (agent, openclaw, orchestrator)
     #[arg(short = 'c', long, value_enum)]
     category: Option<CliCategory>,
+    /// Skip specific harnesses on this run (comma-separated or repeatable)
+    #[arg(long, value_delimiter = ',')]
+    skip: Vec<String>,
+    /// Check remote registries first and skip harnesses confirmed up to date
+    #[arg(short = 'o', long, visible_alias = "fast")]
+    only_outdated: bool,
+    /// Also update harness plugins/extensions where supported (omp, pi, amp)
+    #[arg(long)]
+    plugins: bool,
     /// Show the exact update commands without running them
     #[arg(long)]
     dry_run: bool,
@@ -79,6 +97,12 @@ struct UpdateArgs {
     /// Include harnesses excluded/disabled in config.toml
     #[arg(long)]
     include_disabled: bool,
+    /// Refresh remote harness registry before running
+    #[arg(long)]
+    sync_registry: bool,
+    /// Print full stdout/stderr of update commands
+    #[arg(short = 'v', long)]
+    verbose: bool,
     /// Emit machine-readable JSON output
     #[arg(long)]
     json: bool,
@@ -92,6 +116,9 @@ struct ListArgs {
     /// Filter by category (agent, openclaw, orchestrator)
     #[arg(short = 'c', long, value_enum)]
     category: Option<CliCategory>,
+    /// Refresh remote harness registry before listing
+    #[arg(long)]
+    sync_registry: bool,
     /// Emit machine-readable JSON output
     #[arg(long)]
     json: bool,
@@ -104,6 +131,9 @@ struct CheckArgs {
     /// Filter by category (agent, openclaw, orchestrator)
     #[arg(short = 'c', long, value_enum)]
     category: Option<CliCategory>,
+    /// Refresh remote harness registry before checking
+    #[arg(long)]
+    sync_registry: bool,
     /// Emit machine-readable JSON output
     #[arg(long)]
     json: bool,
@@ -165,6 +195,12 @@ struct InstallArgs {
 
 #[derive(Args)]
 struct DoctorArgs {
+    /// Automatically fix fixable issues (prompts for confirmation unless --yes is passed)
+    #[arg(long)]
+    fix: bool,
+    /// Skip confirmation prompts when running with --fix
+    #[arg(short = 'y', long)]
+    yes: bool,
     /// Emit machine-readable JSON output
     #[arg(long)]
     json: bool,
@@ -190,6 +226,33 @@ enum ConfigAction {
     Show,
 }
 
+#[derive(Args)]
+struct RegistryArgs {
+    #[command(subcommand)]
+    action: RegistryAction,
+}
+
+#[derive(Subcommand)]
+enum RegistryAction {
+    /// Fetch and validate the latest harness registry from GitHub
+    Update {
+        /// Override registry URL for this sync
+        #[arg(long)]
+        url: Option<String>,
+    },
+    /// Show active registry source (cached vs built-in) and cache path
+    Path,
+    /// Remove the cached remote registry and revert to built-in
+    Clear,
+}
+
+#[derive(Args)]
+struct CompletionsArgs {
+    /// Target shell
+    #[arg(value_enum)]
+    shell: Shell,
+}
+
 #[tokio::main]
 async fn main() -> ExitCode {
     match run().await {
@@ -201,26 +264,53 @@ async fn main() -> ExitCode {
     }
 }
 
+async fn maybe_sync_registry(cfg: &UserConfig, should_sync: bool, quiet: bool) -> Result<()> {
+    if !should_sync {
+        return Ok(());
+    }
+    let url = cfg.registry_url.as_deref().unwrap_or(DEFAULT_REGISTRY_URL);
+    let cache = registry_cache_path();
+    let count = sync_registry(url, &cache).await?;
+    if !quiet {
+        eprintln!(
+            "{} Synced {count} harnesses to {}",
+            style("✓").green().bold(),
+            cache.display()
+        );
+    }
+    Ok(())
+}
+
 async fn run() -> Result<ExitCode> {
     let cli = Cli::parse();
     let cfg_path = config_path();
 
-    // `agents config` works even if config.toml doesn't exist yet or is being initialized
+    if let Commands::Completions(args) = cli.command {
+        let mut cmd = Cli::command();
+        generate(args.shell, &mut cmd, "agents", &mut io::stdout());
+        return Ok(ExitCode::SUCCESS);
+    }
+
     if let Commands::Config(args) = cli.command {
         return handle_config(args, &cfg_path);
     }
 
-    // For `doctor`, capture config parse error as a diagnostic rather than hard-aborting
+    if let Commands::Registry(args) = cli.command {
+        let cfg = load_config(&cfg_path).unwrap_or_default();
+        return handle_registry(args, &cfg).await;
+    }
+
     if let Commands::Doctor(args) = cli.command {
         return handle_doctor(args, &cfg_path).await;
     }
 
     let cfg = load_config(&cfg_path)?;
-    let registry = load_effective_registry(&cfg)?;
     let path_entries = path_entries_from_env();
 
     match cli.command {
         Commands::List(args) => {
+            maybe_sync_registry(&cfg, args.sync_registry, args.json).await?;
+            let registry = load_effective_registry(&cfg)?;
             let filtered_registry: Vec<_> = match args.category {
                 Some(cat) => {
                     let c = HarnessCategory::from(cat);
@@ -245,6 +335,8 @@ async fn run() -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Commands::Check(args) => {
+            maybe_sync_registry(&cfg, args.sync_registry, args.json).await?;
+            let registry = load_effective_registry(&cfg)?;
             let targets = resolve_targets(&registry, &args.names)?;
             let target_specs: Vec<_> = targets
                 .into_iter()
@@ -264,6 +356,8 @@ async fn run() -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Commands::Update(args) => {
+            maybe_sync_registry(&cfg, args.sync_registry, args.json).await?;
+            let registry = load_effective_registry(&cfg)?;
             let explicit_selection = !args.names.is_empty();
             let targets = resolve_targets(&registry, &args.names)?;
             let target_specs: Vec<_> = targets
@@ -279,12 +373,41 @@ async fn run() -> Result<ExitCode> {
                 );
             }
 
+            // Optional check-first pass for `--only-outdated` / `--fast`
+            let outdated_map: HashMap<String, Option<bool>> = if args.only_outdated {
+                check_harnesses(&detected)
+                    .await
+                    .into_iter()
+                    .map(|r| (r.harness_id, r.outdated))
+                    .collect()
+            } else {
+                HashMap::new()
+            };
+
             let mut to_run = Vec::new();
-            let mut skipped_or_failed = Vec::new();
+            let mut pre_resolved = Vec::new();
 
             for d in detected {
+                if args.skip.iter().any(|s| d.spec.matches_query(s)) {
+                    pre_resolved.push(UpdateOutcome {
+                        harness_id: d.spec.id,
+                        harness_name: d.spec.name,
+                        method: d.primary.method,
+                        command: String::new(),
+                        status: UpdateStatus::Skipped,
+                        old_version: d.version,
+                        new_version: None,
+                        duration_ms: 0,
+                        message: Some("skipped via --skip".to_string()),
+                        stdout: None,
+                        stderr: None,
+                        plugins_updated: None,
+                    });
+                    continue;
+                }
+
                 if d.spec.disabled && !explicit_selection && !args.include_disabled {
-                    skipped_or_failed.push(UpdateOutcome {
+                    pre_resolved.push(UpdateOutcome {
                         harness_id: d.spec.id,
                         harness_name: d.spec.name,
                         method: d.primary.method,
@@ -294,13 +417,15 @@ async fn run() -> Result<ExitCode> {
                         new_version: None,
                         duration_ms: 0,
                         message: Some("excluded in config.toml".to_string()),
+                        stdout: None,
                         stderr: None,
+                        plugins_updated: None,
                     });
                     continue;
                 }
 
                 if d.primary.broken_symlink {
-                    skipped_or_failed.push(UpdateOutcome {
+                    pre_resolved.push(UpdateOutcome {
                         harness_id: d.spec.id,
                         harness_name: d.spec.name,
                         method: d.primary.method,
@@ -310,17 +435,41 @@ async fn run() -> Result<ExitCode> {
                         new_version: None,
                         duration_ms: 0,
                         message: Some(format!(
-                            "broken symlink at {} (run `agents doctor`)",
+                            "broken symlink at {} (run `agents doctor --fix`)",
                             d.primary.path.display()
                         )),
+                        stdout: None,
                         stderr: None,
+                        plugins_updated: None,
+                    });
+                    continue;
+                }
+
+                if args.only_outdated
+                    && !args.plugins
+                    && matches!(outdated_map.get(&d.spec.id), Some(Some(false)))
+                {
+                    let ver = d.version.clone();
+                    pre_resolved.push(UpdateOutcome {
+                        harness_id: d.spec.id,
+                        harness_name: d.spec.name,
+                        method: d.primary.method,
+                        command: String::new(),
+                        status: UpdateStatus::UpToDate,
+                        old_version: ver.clone(),
+                        new_version: ver,
+                        duration_ms: 0,
+                        message: Some("up to date (checked)".to_string()),
+                        stdout: None,
+                        stderr: None,
+                        plugins_updated: None,
                     });
                     continue;
                 }
 
                 match plan_update(&d) {
                     Ok(plan) => to_run.push((d, plan)),
-                    Err(e) => skipped_or_failed.push(UpdateOutcome {
+                    Err(e) => pre_resolved.push(UpdateOutcome {
                         harness_id: d.spec.id,
                         harness_name: d.spec.name,
                         method: d.primary.method,
@@ -330,7 +479,9 @@ async fn run() -> Result<ExitCode> {
                         new_version: None,
                         duration_ms: 0,
                         message: Some(e.to_string()),
+                        stdout: None,
                         stderr: None,
+                        plugins_updated: None,
                     }),
                 }
             }
@@ -341,27 +492,31 @@ async fn run() -> Result<ExitCode> {
             let stream_lines = !args.json && !args.dry_run && !show_progress;
 
             if stream_lines {
-                for o in &skipped_or_failed {
+                for o in &pre_resolved {
                     println!("{}", ui::format_outcome_line(o));
                 }
             }
 
             let mut outcomes = execute_updates(
                 to_run,
-                concurrency,
-                timeout_secs,
-                args.dry_run,
-                show_progress,
-                stream_lines,
+                RunOptions {
+                    concurrency,
+                    timeout_secs,
+                    dry_run: args.dry_run,
+                    show_progress,
+                    stream_lines,
+                    update_plugins: args.plugins,
+                    verbose: args.verbose,
+                },
             )
             .await;
-            outcomes.extend(skipped_or_failed);
+            outcomes.extend(pre_resolved);
 
             let any_failed = outcomes.iter().any(|o| o.status == UpdateStatus::Failed);
             if args.json {
                 println!("{}", serde_json::to_string_pretty(&outcomes)?);
             } else {
-                ui::print_update_outcomes(&outcomes, stream_lines);
+                ui::print_update_outcomes(&outcomes, stream_lines, args.verbose);
             }
 
             Ok(if any_failed {
@@ -371,6 +526,7 @@ async fn run() -> Result<ExitCode> {
             })
         }
         Commands::Install(args) => {
+            let registry = load_effective_registry(&cfg)?;
             let targets = resolve_targets(&registry, &args.names)?;
             let target_specs: Vec<_> = targets.into_iter().cloned().collect();
             let existing = detect_harnesses(&target_specs, &path_entries, false).await;
@@ -443,7 +599,10 @@ async fn run() -> Result<ExitCode> {
                 ExitCode::SUCCESS
             })
         }
-        Commands::Doctor(_) | Commands::Config(_) => unreachable!(),
+        Commands::Doctor(_)
+        | Commands::Config(_)
+        | Commands::Registry(_)
+        | Commands::Completions(_) => unreachable!(),
     }
 }
 
@@ -476,6 +635,50 @@ fn handle_config(args: ConfigArgs, cfg_path: &std::path::Path) -> Result<ExitCod
     Ok(ExitCode::SUCCESS)
 }
 
+async fn handle_registry(args: RegistryArgs, cfg: &UserConfig) -> Result<ExitCode> {
+    let cache_path = registry_cache_path();
+    match args.action {
+        RegistryAction::Update { url } => {
+            let target_url = url
+                .as_deref()
+                .or(cfg.registry_url.as_deref())
+                .unwrap_or(DEFAULT_REGISTRY_URL);
+            let count = sync_registry(target_url, &cache_path).await?;
+            println!(
+                "{} Synced {count} harnesses from {} -> {}",
+                style("✓").green().bold(),
+                target_url,
+                cache_path.display()
+            );
+        }
+        RegistryAction::Path => {
+            let (specs, origin) = load_base_registry_from(&cache_path)?;
+            let source_label = match origin {
+                RegistryOrigin::Cache(_) => "cached (remote)",
+                RegistryOrigin::Builtin => "built-in",
+            };
+            println!("cache:  {}", cache_path.display());
+            println!("active: {source_label} ({} harnesses)", specs.len());
+        }
+        RegistryAction::Clear => {
+            if clear_registry_cache(&cache_path)? {
+                println!(
+                    "{} Removed cached registry {}; reverted to built-in.",
+                    style("✓").green().bold(),
+                    cache_path.display()
+                );
+            } else {
+                println!(
+                    "{} No cached registry at {} (already using built-in).",
+                    style("·").dim(),
+                    cache_path.display()
+                );
+            }
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 async fn handle_doctor(args: DoctorArgs, cfg_path: &std::path::Path) -> Result<ExitCode> {
     let mut diags = Vec::new();
     let cfg = match load_config(cfg_path) {
@@ -487,8 +690,9 @@ async fn handle_doctor(args: DoctorArgs, cfg_path: &std::path::Path) -> Result<E
                 subject: cfg_path.display().to_string(),
                 message: format!("{e:#}"),
                 hint: Some("Fix the TOML syntax or run `agents config init --force`.".to_string()),
+                fix: None,
             });
-            agents::config::UserConfig::default()
+            UserConfig::default()
         }
     };
 
@@ -496,6 +700,78 @@ async fn handle_doctor(args: DoctorArgs, cfg_path: &std::path::Path) -> Result<E
     let path_entries = path_entries_from_env();
     let detected = detect_harnesses(&registry, &path_entries, true).await;
     diags.extend(diagnose(&detected, &path_entries));
+
+    if args.fix {
+        let fixable: Vec<_> = diags
+            .iter()
+            .filter_map(|d| d.fix.as_ref().map(|f| (d, f)))
+            .collect();
+
+        if fixable.is_empty() {
+            if !args.json {
+                ui::print_diagnostics(&diags);
+                println!("\n{} Nothing to auto-fix.", style("·").dim());
+            } else {
+                println!("{}", serde_json::to_string_pretty(&diags)?);
+            }
+            let has_errors = diags.iter().any(|d| d.severity == Severity::Error);
+            return Ok(if has_errors {
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            });
+        }
+
+        if !args.yes && !io::stdin().is_terminal() {
+            anyhow::bail!("`agents doctor --fix` requires `--yes` in non-interactive mode");
+        }
+
+        let mut any_fix_failed = false;
+        for (diag, action) in fixable {
+            let proceed = if args.yes {
+                true
+            } else {
+                print!(
+                    "{} [{}] {} — run `{}`? [y/N] ",
+                    style("?").cyan().bold(),
+                    diag.subject,
+                    diag.code,
+                    style(action.describe()).bold()
+                );
+                io::stdout().flush()?;
+                let mut answer = String::new();
+                io::stdin().read_line(&mut answer)?;
+                matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes")
+            };
+
+            if !proceed {
+                println!("{} skipped {}", style("-").dim(), action.describe());
+                continue;
+            }
+
+            match apply_fix(action).await {
+                Ok(msg) => println!(
+                    "{} Fixed {}: {msg}",
+                    style("✓").green().bold(),
+                    diag.subject
+                ),
+                Err(e) => {
+                    any_fix_failed = true;
+                    eprintln!(
+                        "{} Failed to fix {}: {e:#}",
+                        style("✗").red().bold(),
+                        diag.subject
+                    );
+                }
+            }
+        }
+
+        return Ok(if any_fix_failed {
+            ExitCode::FAILURE
+        } else {
+            ExitCode::SUCCESS
+        });
+    }
 
     let has_errors = diags.iter().any(|d| d.severity == Severity::Error);
     if args.json {

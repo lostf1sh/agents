@@ -121,6 +121,10 @@ pub struct PackageSources {
     pub github: Option<String>,
     pub scoop: Option<String>,
     pub winget: Option<String>,
+    /// True if npm postinstall scripts are required (e.g. native binary download),
+    /// so `bun install -g --trust` is used instead of bare `bun install -g`.
+    #[serde(default)]
+    pub needs_postinstall: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -145,7 +149,12 @@ pub struct HarnessSpec {
     #[serde(default = "default_version_args")]
     pub version_args: Vec<String>,
     pub version_regex: Option<String>,
+    /// Optional regex that must match `--version` output to confirm identity
+    /// for short/ambiguous binary names (e.g. `cn`, `cs`, `q`).
+    pub version_match: Option<String>,
     pub self_update: Option<SelfUpdateSpec>,
+    /// Optional arguments passed to the binary to update its plugins/extensions (e.g. `["update", "--plugins"]`).
+    pub plugin_update: Option<Vec<String>>,
     #[serde(default)]
     pub packages: PackageSources,
     #[serde(default)]
@@ -221,9 +230,7 @@ impl CommandSpec {
     }
 
     pub fn display_command(&self) -> String {
-        if self.shell {
-            self.program.clone()
-        } else if self.args.is_empty() {
+        if self.shell || self.args.is_empty() {
             self.program.clone()
         } else {
             format!("{} {}", self.program, self.args.join(" "))
@@ -262,7 +269,10 @@ pub struct UpdateOutcome {
     pub new_version: Option<String>,
     pub duration_ms: u64,
     pub message: Option<String>,
+    pub stdout: Option<String>,
     pub stderr: Option<String>,
+    #[serde(default)]
+    pub plugins_updated: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -287,10 +297,28 @@ pub enum Severity {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum FixAction {
+    RemoveFile { path: PathBuf },
+    RunCommand { command: CommandSpec },
+}
+
+impl FixAction {
+    pub fn describe(&self) -> String {
+        match self {
+            Self::RemoveFile { path } => format!("rm {}", path.display()),
+            Self::RunCommand { command } => command.display_command(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Diagnostic {
     pub severity: Severity,
     pub code: String,
     pub subject: String,
     pub message: String,
     pub hint: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fix: Option<FixAction>,
 }

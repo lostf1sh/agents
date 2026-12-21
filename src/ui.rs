@@ -256,6 +256,12 @@ pub fn format_outcome_line(o: &UpdateOutcome) -> String {
         ),
     };
 
+    let plugin_tag = match o.plugins_updated {
+        Some(true) => format!(" {}", style("+ plugins").green()),
+        Some(false) => format!(" {}", style("(plugins failed)").yellow()),
+        None => String::new(),
+    };
+
     let timing = if o.duration_ms > 0 {
         format!(
             " {}",
@@ -266,13 +272,13 @@ pub fn format_outcome_line(o: &UpdateOutcome) -> String {
     };
 
     format!(
-        "{icon} {:<12} {:<10} {detail}{timing}",
+        "{icon} {:<12} {:<10} {detail}{plugin_tag}{timing}",
         style(&o.harness_id).bold(),
         style(o.method.as_str()).dim()
     )
 }
 
-pub fn print_update_outcomes(outcomes: &[UpdateOutcome], already_streamed: bool) {
+pub fn print_update_outcomes(outcomes: &[UpdateOutcome], already_streamed: bool, verbose: bool) {
     if outcomes.is_empty() {
         println!("{} Nothing to update.", style("!").yellow().bold());
         return;
@@ -295,6 +301,22 @@ pub fn print_update_outcomes(outcomes: &[UpdateOutcome], already_streamed: bool)
         if !already_streamed {
             println!("{}", format_outcome_line(o));
         }
+        if verbose {
+            if let Some(out) = &o.stdout
+                && !out.is_empty()
+            {
+                for line in out.lines() {
+                    println!("    {} {line}", style("out:").dim());
+                }
+            }
+            if let Some(err) = &o.stderr
+                && !err.is_empty()
+            {
+                for line in err.lines() {
+                    println!("    {} {line}", style("err:").red().dim());
+                }
+            }
+        }
     }
 
     println!();
@@ -308,6 +330,13 @@ pub fn print_update_outcomes(outcomes: &[UpdateOutcome], already_streamed: bool)
             "{} {updated} updated, {up_to_date} up to date, {skipped} skipped, {failed} failed.",
             style("Summary:").bold()
         );
+        if failed > 0 && !verbose {
+            println!(
+                "{} Re-run with `{}` for full command output.",
+                style("tip:").dim(),
+                style("--verbose").bold()
+            );
+        }
     }
 }
 
@@ -323,6 +352,7 @@ pub fn print_diagnostics(diags: &[Diagnostic]) {
     let mut errors = 0usize;
     let mut warnings = 0usize;
     let mut infos = 0usize;
+    let mut fixable = 0usize;
 
     for d in diags {
         let badge = match d.severity {
@@ -339,8 +369,14 @@ pub fn print_diagnostics(diags: &[Diagnostic]) {
                 style("INFO ").cyan()
             }
         };
+        let fix_badge = if d.fix.is_some() {
+            fixable += 1;
+            format!(" {}", style("[fixable]").green())
+        } else {
+            String::new()
+        };
         println!(
-            "[{badge}] {} ({}): {}",
+            "[{badge}] {} ({}){fix_badge}: {}",
             style(&d.subject).bold(),
             style(&d.code).dim(),
             d.message
@@ -354,6 +390,13 @@ pub fn print_diagnostics(diags: &[Diagnostic]) {
         "\n{} {errors} error(s), {warnings} warning(s), {infos} info.",
         style("Doctor:").bold()
     );
+    if fixable > 0 {
+        println!(
+            "{} {fixable} issue(s) can be fixed automatically with `{}`.",
+            style("->").cyan().bold(),
+            style("agents doctor --fix").bold()
+        );
+    }
 }
 
 fn truncate(s: &str, max: usize) -> String {

@@ -24,14 +24,20 @@ fn normalized_path(path: &Path) -> String {
 }
 
 /// Classify how a binary was installed based on both its PATH entry and canonical target.
-pub fn classify_install_method(raw_path: &Path, resolved_path: &Path) -> (InstallMethod, Option<String>) {
+pub fn classify_install_method(
+    raw_path: &Path,
+    resolved_path: &Path,
+) -> (InstallMethod, Option<String>) {
     let raw_l = normalized_lower(raw_path);
     let res_l = normalized_lower(resolved_path);
     let res_orig = normalized_path(resolved_path);
     let raw_orig = normalized_path(raw_path);
 
     // 1. Bun global installs (check before generic node_modules!)
-    if raw_l.contains("/.bun/") || res_l.contains("/.bun/") || res_l.contains("/bun/install/global/") {
+    if raw_l.contains("/.bun/")
+        || res_l.contains("/.bun/")
+        || res_l.contains("/bun/install/global/")
+    {
         let pkg = extract_node_module_package(&res_orig)
             .or_else(|| extract_node_module_package(&raw_orig));
         return (InstallMethod::Bun, pkg);
@@ -189,8 +195,8 @@ pub fn find_duplicate_path_entries(entries: &[PathBuf]) -> Vec<(PathBuf, usize)>
 fn candidate_filenames(binary_name: &str) -> Vec<OsString> {
     #[cfg(windows)]
     {
-        let pathext = env::var("PATHEXT")
-            .unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD;.PS1".to_string());
+        let pathext =
+            env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD;.PS1".to_string());
         let lower = binary_name.to_ascii_lowercase();
         let has_ext = pathext
             .split(';')
@@ -201,7 +207,10 @@ fn candidate_filenames(binary_name: &str) -> Vec<OsString> {
         }
         let mut names = vec![OsString::from(binary_name)];
         for ext in pathext.split(';').filter(|e| !e.is_empty()) {
-            names.push(OsString::from(format!("{binary_name}{}", ext.to_ascii_lowercase())));
+            names.push(OsString::from(format!(
+                "{binary_name}{}",
+                ext.to_ascii_lowercase()
+            )));
             names.push(OsString::from(format!("{binary_name}{ext}")));
         }
         names
@@ -353,15 +362,22 @@ pub fn parse_version(output: &str, custom_regex: Option<&str>) -> Option<String>
     None
 }
 
+pub struct VersionProbe {
+    pub version: Option<String>,
+    pub error: Option<String>,
+    pub raw_output: String,
+}
+
 /// Probe a binary's version asynchronously with a short timeout.
-pub async fn probe_version(
+pub async fn probe_version_detailed(
     binary_path: &Path,
     version_args: &[String],
     version_regex: Option<&str>,
-) -> (Option<String>, Option<String>) {
+) -> VersionProbe {
     let mut cmd = Command::new(binary_path);
     cmd.args(version_args);
     cmd.env("NO_COLOR", "1");
+    cmd.kill_on_drop(true);
 
     let run = timeout(Duration::from_secs(6), cmd.output()).await;
     match run {
@@ -381,7 +397,11 @@ pub async fn probe_version(
                     .or_else(|| parse_version(&stderr, version_regex))
                     .or_else(|| stdout.lines().next().map(|l| l.trim().to_string()))
                     .or_else(|| stderr.lines().next().map(|l| l.trim().to_string()));
-                (parsed, None)
+                VersionProbe {
+                    version: parsed,
+                    error: None,
+                    raw_output: combined,
+                }
             } else {
                 let first_err = combined
                     .lines()
@@ -395,11 +415,42 @@ pub async fn probe_version(
                 } else {
                     first_err
                 };
-                (None, Some(msg))
+                VersionProbe {
+                    version: None,
+                    error: Some(msg),
+                    raw_output: combined,
+                }
             }
         }
-        Ok(Err(e)) => (None, Some(format!("failed to execute: {e}"))),
-        Err(_) => (None, Some("version check timed out (6s)".to_string())),
+        Ok(Err(e)) => VersionProbe {
+            version: None,
+            error: Some(format!("failed to execute: {e}")),
+            raw_output: String::new(),
+        },
+        Err(_) => VersionProbe {
+            version: None,
+            error: Some("version check timed out (6s)".to_string()),
+            raw_output: String::new(),
+        },
+    }
+}
+
+pub async fn probe_version(
+    binary_path: &Path,
+    version_args: &[String],
+    version_regex: Option<&str>,
+) -> (Option<String>, Option<String>) {
+    let p = probe_version_detailed(binary_path, version_args, version_regex).await;
+    (p.version, p.error)
+}
+
+pub fn matches_version_guard(raw_output: &str, version_match: Option<&str>) -> bool {
+    let Some(pattern) = version_match else {
+        return true;
+    };
+    match Regex::new(pattern) {
+        Ok(re) => re.is_match(raw_output),
+        Err(_) => true,
     }
 }
 
@@ -420,34 +471,51 @@ pub async fn detect_harnesses(
         candidates.push((spec.clone(), primary, bins));
     }
 
-    let futs = candidates.into_iter().map(|(spec, primary, shadowed)| async move {
-        let (version, version_error) = if !probe_versions {
-            (None, None)
-        } else if primary.broken_symlink {
-            (
-                None,
-                Some(format!(
-                    "broken symlink -> {}",
-                    primary.resolved_path.display()
-                )),
-            )
-        } else {
-            probe_version(
-                &primary.path,
-                &spec.version_args,
-                spec.version_regex.as_deref(),
-            )
-            .await
-        };
+    let futs = candidates
+        .into_iter()
+        .map(|(spec, primary, shadowed)| async move {
+            let needs_probe = probe_versions || spec.version_match.is_some();
+            let (version, version_error) = if !needs_probe {
+                (None, None)
+            } else if primary.broken_symlink {
+                (
+                    None,
+                    Some(format!(
+                        "broken symlink -> {}",
+                        primary.resolved_path.display()
+                    )),
+                )
+            } else {
+                let probe = probe_version_detailed(
+                    &primary.path,
+                    &spec.version_args,
+                    spec.version_regex.as_deref(),
+                )
+                .await;
 
-        DetectedHarness {
-            spec,
-            primary,
-            shadowed,
-            version,
-            version_error,
-        }
-    });
+                // If `--version` succeeded cleanly but did NOT match the identity guard for
+                // short/ambiguous binary names, skip it as an unrelated CLI tool.
+                if probe.error.is_none()
+                    && !matches_version_guard(&probe.raw_output, spec.version_match.as_deref())
+                {
+                    return None;
+                }
 
-    join_all(futs).await
+                if probe_versions {
+                    (probe.version, probe.error)
+                } else {
+                    (None, None)
+                }
+            };
+
+            Some(DetectedHarness {
+                spec,
+                primary,
+                shadowed,
+                version,
+                version_error,
+            })
+        });
+
+    join_all(futs).await.into_iter().flatten().collect()
 }

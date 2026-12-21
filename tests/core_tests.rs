@@ -1,16 +1,25 @@
 use agents::check::is_outdated;
 use agents::config::{UserConfig, load_config};
-use agents::detect::{classify_install_method, find_duplicate_path_entries, parse_version};
+use agents::detect::{
+    classify_install_method, find_duplicate_path_entries, matches_version_guard, parse_version,
+};
 use agents::model::{DetectedBinary, DetectedHarness, InstallMethod};
-use agents::planner::{plan_install, plan_update};
-use agents::registry::{load_builtin_registry, load_effective_registry, resolve_targets};
+use agents::planner::{plan_install, plan_plugin_update, plan_update};
+use agents::registry::{
+    RegistryOrigin, clear_registry_cache, load_base_registry_from, load_builtin_registry,
+    load_effective_registry, parse_and_validate_registry, resolve_targets,
+};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 #[test]
 fn builtin_registry_parses_and_resolves_aliases() {
     let reg = load_builtin_registry().expect("builtin registry must parse");
-    assert!(reg.len() >= 60, "expected >=60 harnesses, got {}", reg.len());
+    assert!(
+        reg.len() >= 60,
+        "expected >=60 harnesses, got {}",
+        reg.len()
+    );
 
     // Ensure every harness ID is unique and has at least one binary
     let mut ids = HashSet::new();
@@ -29,7 +38,11 @@ fn builtin_registry_parses_and_resolves_aliases() {
         );
     }
 
-    let resolved = resolve_targets(&reg, &["claude-code".into(), "CODEX".into(), "antigravity".into()]).unwrap();
+    let resolved = resolve_targets(
+        &reg,
+        &["claude-code".into(), "CODEX".into(), "antigravity".into()],
+    )
+    .unwrap();
     assert_eq!(resolved.len(), 3);
     assert_eq!(resolved[0].id, "claude");
     assert_eq!(resolved[1].id, "codex");
@@ -51,7 +64,9 @@ fn install_method_classification_cross_platform() {
     // Bun global
     let (m, pkg) = classify_install_method(
         Path::new("/Users/u/.bun/bin/omp"),
-        Path::new("/Users/u/.bun/install/global/node_modules/@oh-my-pi/pi-coding-agent/dist/cli.js"),
+        Path::new(
+            "/Users/u/.bun/install/global/node_modules/@oh-my-pi/pi-coding-agent/dist/cli.js",
+        ),
     );
     assert_eq!(m, InstallMethod::Bun);
     assert_eq!(pkg.as_deref(), Some("@oh-my-pi/pi-coding-agent"));
@@ -114,10 +129,19 @@ fn install_method_classification_cross_platform() {
 
 #[test]
 fn version_parsing_and_comparison() {
-    assert_eq!(parse_version("2.1.353 (Claude Code)", None).as_deref(), Some("2.1.353"));
-    assert_eq!(parse_version("codex-cli 0.179.0", None).as_deref(), Some("0.179.0"));
+    assert_eq!(
+        parse_version("2.1.353 (Claude Code)", None).as_deref(),
+        Some("2.1.353")
+    );
+    assert_eq!(
+        parse_version("codex-cli 0.179.0", None).as_deref(),
+        Some("0.179.0")
+    );
     assert_eq!(parse_version("omp/19.8.6", None).as_deref(), Some("19.8.6"));
-    assert_eq!(parse_version("opencode v2.6.0", None).as_deref(), Some("2.6.0"));
+    assert_eq!(
+        parse_version("opencode v2.6.0", None).as_deref(),
+        Some("2.6.0")
+    );
     assert_eq!(parse_version("1.10.0", None).as_deref(), Some("1.10.0"));
     assert_eq!(
         parse_version("0.0.1789243243-g7083db (released 2026-09-12)", None).as_deref(),
@@ -154,7 +178,10 @@ fn update_planner_handles_each_harness_correctly() {
         version_error: None,
     };
     let plan = plan_update(&claude).unwrap();
-    assert_eq!(plan.command.display_command(), "/usr/local/bin/claude update");
+    assert_eq!(
+        plan.command.display_command(),
+        "/usr/local/bin/claude update"
+    );
     assert_eq!(plan.lock_group, "None");
 
     // Bun-installed omp prefers `omp update` while keeping Bun lock group
@@ -163,7 +190,9 @@ fn update_planner_handles_each_harness_correctly() {
         primary: DetectedBinary {
             binary_name: "omp".into(),
             path: PathBuf::from("/Users/u/.bun/bin/omp"),
-            resolved_path: PathBuf::from("/Users/u/.bun/install/global/node_modules/@oh-my-pi/pi-coding-agent/dist/cli.js"),
+            resolved_path: PathBuf::from(
+                "/Users/u/.bun/install/global/node_modules/@oh-my-pi/pi-coding-agent/dist/cli.js",
+            ),
             method: InstallMethod::Bun,
             detected_package: Some("@oh-my-pi/pi-coding-agent".into()),
             broken_symlink: false,
@@ -173,7 +202,10 @@ fn update_planner_handles_each_harness_correctly() {
         version_error: None,
     };
     let plan = plan_update(&omp).unwrap();
-    assert_eq!(plan.command.display_command(), "/Users/u/.bun/bin/omp update");
+    assert_eq!(
+        plan.command.display_command(),
+        "/Users/u/.bun/bin/omp update"
+    );
     assert_eq!(plan.lock_group, "Bun");
 
     // npm-installed amp must use npm install -g, NOT `amp update` (which updates plugins)
@@ -192,7 +224,10 @@ fn update_planner_handles_each_harness_correctly() {
         version_error: None,
     };
     let plan = plan_update(&amp).unwrap();
-    assert_eq!(plan.command.display_command(), "npm install -g @ampcode/cli@latest");
+    assert_eq!(
+        plan.command.display_command(),
+        "npm install -g @ampcode/cli@latest"
+    );
     assert_eq!(plan.lock_group, "Npm");
 
     // Homebrew-installed opencode -> brew upgrade
@@ -264,7 +299,14 @@ update_cmd = ["my-bot", "upgrade"]
     let claude = reg.iter().find(|h| h.id == "claude").unwrap();
     assert_eq!(
         claude.update_cmd.as_deref(),
-        Some(&["claude".into(), "update".into(), "--channel".into(), "stable".into()][..])
+        Some(
+            &[
+                "claude".into(),
+                "update".into(),
+                "--channel".into(),
+                "stable".into()
+            ][..]
+        )
     );
 
     let custom = reg.iter().find(|h| h.id == "my-bot").unwrap();
@@ -282,7 +324,10 @@ fn duplicate_path_detection_preserves_order() {
         PathBuf::from("/b"),
     ];
     let dups = find_duplicate_path_entries(&entries);
-    assert_eq!(dups, vec![(PathBuf::from("/a"), 3), (PathBuf::from("/b"), 2)]);
+    assert_eq!(
+        dups,
+        vec![(PathBuf::from("/a"), 3), (PathBuf::from("/b"), 2)]
+    );
 }
 
 #[cfg(unix)]
@@ -356,7 +401,11 @@ fn cli_end_to_end_update_doctor_and_exclude() {
         .env("AGENTS_CONFIG", &cfg_path)
         .output()
         .unwrap();
-    assert!(out.status.success(), "stderr={}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let outcomes: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     let arr = outcomes.as_array().unwrap();
 
@@ -379,4 +428,232 @@ fn cli_end_to_end_update_doctor_and_exclude() {
     assert!(out2.status.success());
     let outcomes2: serde_json::Value = serde_json::from_slice(&out2.stdout).unwrap();
     assert_eq!(outcomes2[0]["status"], "up_to_date");
+
+    // 4. `--skip claude` skips claude even when explicitly requested or in full update
+    let out3 = Command::cargo_bin("agents")
+        .unwrap()
+        .args(["update", "--skip", "claude", "--json"])
+        .env("PATH", &fake_path)
+        .env("AGENTS_CONFIG", &cfg_path)
+        .output()
+        .unwrap();
+    assert!(out3.status.success());
+    let outcomes3: serde_json::Value = serde_json::from_slice(&out3.stdout).unwrap();
+    let claude_skip = outcomes3
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["harness_id"] == "claude")
+        .unwrap();
+    assert_eq!(claude_skip["status"], "skipped");
+}
+
+#[test]
+fn bun_trust_flag_applied_only_for_needs_postinstall() {
+    let reg = load_builtin_registry().unwrap();
+    let find_spec = |id: &str| reg.iter().find(|h| h.id == id).unwrap().clone();
+
+    // amp has needs_postinstall = true -> bun install -g --trust
+    let amp_bun = DetectedHarness {
+        spec: find_spec("amp"),
+        primary: DetectedBinary {
+            binary_name: "amp".into(),
+            path: PathBuf::from("/Users/u/.bun/bin/amp"),
+            resolved_path: PathBuf::from(
+                "/Users/u/.bun/install/global/node_modules/@ampcode/cli/bin/amp.exe",
+            ),
+            method: InstallMethod::Bun,
+            detected_package: Some("@ampcode/cli".into()),
+            broken_symlink: false,
+        },
+        shadowed: vec![],
+        version: Some("0.1.0".into()),
+        version_error: None,
+    };
+    let plan = plan_update(&amp_bun).unwrap();
+    assert_eq!(
+        plan.command.display_command(),
+        "bun install -g --trust @ampcode/cli@latest"
+    );
+    assert_eq!(
+        plan_plugin_update(&amp_bun).unwrap().display_command(),
+        "/Users/u/.bun/bin/amp update"
+    );
+
+    // codex has needs_postinstall = false -> regular bun install -g
+    let codex_bun = DetectedHarness {
+        spec: find_spec("codex"),
+        primary: DetectedBinary {
+            binary_name: "codex".into(),
+            path: PathBuf::from("/Users/u/.bun/bin/codex"),
+            resolved_path: PathBuf::from(
+                "/Users/u/.bun/install/global/node_modules/@openai/codex/bin/codex",
+            ),
+            method: InstallMethod::Bun,
+            detected_package: Some("@openai/codex".into()),
+            broken_symlink: false,
+        },
+        shadowed: vec![],
+        version: Some("0.179.0".into()),
+        version_error: None,
+    };
+    let plan = plan_update(&codex_bun).unwrap();
+    assert_eq!(
+        plan.command.display_command(),
+        "bun install -g @openai/codex@latest"
+    );
+}
+
+#[test]
+fn version_match_guard_and_registry_cache_validation() {
+    assert!(matches_version_guard(
+        "continue-cli 1.2.3",
+        Some("(?i)continue")
+    ));
+    assert!(!matches_version_guard(
+        "unrelated-tool 1.2.3",
+        Some("(?i)continue")
+    ));
+    assert!(matches_version_guard("anything", None));
+
+    let dir = tempfile::tempdir().unwrap();
+    let cache_file = dir.path().join("registry.toml");
+
+    // Missing cache falls back to built-in
+    let (specs, origin) = load_base_registry_from(&cache_file).unwrap();
+    assert_eq!(origin, RegistryOrigin::Builtin);
+    assert!(specs.len() >= 60);
+
+    // Corrupt cache falls back to built-in cleanly
+    std::fs::write(&cache_file, "not valid toml [[[").unwrap();
+    let (_, origin) = load_base_registry_from(&cache_file).unwrap();
+    assert_eq!(origin, RegistryOrigin::Builtin);
+
+    // Duplicate ID rejected by validator
+    let dup_toml = r#"
+[[harnesses]]
+id = "foo"
+name = "Foo"
+binaries = ["foo"]
+
+[[harnesses]]
+id = "foo"
+name = "Foo 2"
+binaries = ["foo2"]
+"#;
+    assert!(parse_and_validate_registry(dup_toml).is_err());
+
+    // Valid cached registry overrides built-in and clears cleanly
+    let valid_toml = r#"
+[[harnesses]]
+id = "custom-cached"
+name = "Custom Cached"
+binaries = ["custom-cached"]
+"#;
+    std::fs::write(&cache_file, valid_toml).unwrap();
+    let (cached_specs, origin) = load_base_registry_from(&cache_file).unwrap();
+    assert_eq!(origin, RegistryOrigin::Cache(cache_file.clone()));
+    assert_eq!(cached_specs.len(), 1);
+    assert_eq!(cached_specs[0].id, "custom-cached");
+
+    assert!(clear_registry_cache(&cache_file).unwrap());
+    assert!(!clear_registry_cache(&cache_file).unwrap());
+}
+
+#[cfg(unix)]
+#[test]
+fn cli_version_match_doctor_fix_plugins_and_completions() {
+    use assert_cmd::Command;
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let bin = tmp.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+
+    // 1. Unrelated `cn` binary must be ignored by Continue's version_match guard
+    let fake_cn = bin.join("cn");
+    std::fs::write(&fake_cn, "#!/bin/sh\necho 'unrelated-cn 9.9.9'\n").unwrap();
+    std::fs::set_permissions(&fake_cn, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    // 2. Broken symlink for `codex` -> should be detected and auto-removed by `doctor --fix --yes`
+    let broken_codex = bin.join("codex");
+    symlink(tmp.path().join("does-not-exist"), &broken_codex).unwrap();
+
+    // 3. Fake `pi` supporting both `update --self` and `update --extensions`
+    let plug_marker = tmp.path().join("plugins_ran");
+    let pi_script = format!(
+        "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then\n  echo \"1.10.0\"\n  exit 0\nfi\nif [ \"$1\" = \"update\" ] && [ \"$2\" = \"--self\" ]; then\n  echo \"already up to date\"\n  exit 0\nfi\nif [ \"$1\" = \"update\" ] && [ \"$2\" = \"--extensions\" ]; then\n  touch '{pm}'\n  echo \"extensions updated\"\n  exit 0\nfi\nexit 1\n",
+        pm = plug_marker.display()
+    );
+    let pi_path = bin.join("pi");
+    std::fs::write(&pi_path, pi_script).unwrap();
+    std::fs::set_permissions(&pi_path, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let cfg_path = tmp.path().join("config.toml");
+    let cache_path = tmp.path().join("registry.toml");
+    let fake_path = format!("{}:/usr/bin:/bin", bin.display());
+
+    // `agents list --json` should NOT include fake `cn`, SHOULD include `pi` and broken `codex`
+    let list_out = Command::cargo_bin("agents")
+        .unwrap()
+        .args(["list", "--json"])
+        .env("PATH", &fake_path)
+        .env("AGENTS_CONFIG", &cfg_path)
+        .env("AGENTS_REGISTRY_CACHE", &cache_path)
+        .output()
+        .unwrap();
+    assert!(list_out.status.success());
+    let listed: serde_json::Value = serde_json::from_slice(&list_out.stdout).unwrap();
+    let ids: Vec<&str> = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|h| h["spec"]["id"].as_str())
+        .collect();
+    assert!(
+        !ids.contains(&"continue"),
+        "unrelated `cn` should be ignored"
+    );
+    assert!(ids.contains(&"pi"));
+    assert!(ids.contains(&"codex"));
+
+    // `agents doctor --fix --yes` removes the dangling `codex` symlink
+    let fix_out = Command::cargo_bin("agents")
+        .unwrap()
+        .args(["doctor", "--fix", "--yes"])
+        .env("PATH", &fake_path)
+        .env("AGENTS_CONFIG", &cfg_path)
+        .env("AGENTS_REGISTRY_CACHE", &cache_path)
+        .output()
+        .unwrap();
+    assert!(
+        fix_out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&fix_out.stderr)
+    );
+    assert!(!broken_codex.exists() && broken_codex.symlink_metadata().is_err());
+
+    // `agents update pi --plugins --verbose --json` runs both self-update and plugin update
+    let upd_out = Command::cargo_bin("agents")
+        .unwrap()
+        .args(["update", "pi", "--plugins", "--verbose", "--json"])
+        .env("PATH", &fake_path)
+        .env("AGENTS_CONFIG", &cfg_path)
+        .env("AGENTS_REGISTRY_CACHE", &cache_path)
+        .output()
+        .unwrap();
+    assert!(upd_out.status.success());
+    let outcomes: serde_json::Value = serde_json::from_slice(&upd_out.stdout).unwrap();
+    assert_eq!(outcomes[0]["plugins_updated"], true);
+    assert!(plug_marker.exists());
+
+    // `agents completions zsh` generates completion script
+    let comp_out = Command::cargo_bin("agents")
+        .unwrap()
+        .args(["completions", "zsh"])
+        .output()
+        .unwrap();
+    assert!(comp_out.status.success());
+    let comp_str = String::from_utf8_lossy(&comp_out.stdout);
+    assert!(comp_str.contains("#compdef agents"));
 }

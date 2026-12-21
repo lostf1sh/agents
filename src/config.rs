@@ -16,6 +16,8 @@ pub struct UserConfig {
     pub timeout_secs: u64,
     #[serde(default)]
     pub exclude: Vec<String>,
+    /// Optional custom URL for `agents registry update`.
+    pub registry_url: Option<String>,
     #[serde(default)]
     pub harnesses: BTreeMap<String, HarnessOverride>,
 }
@@ -26,6 +28,7 @@ impl Default for UserConfig {
             concurrency: default_concurrency(),
             timeout_secs: default_timeout_secs(),
             exclude: Vec::new(),
+            registry_url: None,
             harnesses: BTreeMap::new(),
         }
     }
@@ -48,7 +51,9 @@ pub struct HarnessOverride {
     pub homepage: Option<String>,
     pub version_args: Option<Vec<String>>,
     pub version_regex: Option<String>,
+    pub version_match: Option<String>,
     pub self_update: Option<SelfUpdateSpec>,
+    pub plugin_update: Option<Vec<String>>,
     pub packages: Option<PackageSources>,
     pub install: Option<InstallSpec>,
     pub update_cmd: Option<Vec<String>>,
@@ -79,8 +84,14 @@ impl HarnessOverride {
         if let Some(v) = &self.version_regex {
             spec.version_regex = Some(v.clone());
         }
+        if let Some(v) = &self.version_match {
+            spec.version_match = Some(v.clone());
+        }
         if let Some(v) = &self.self_update {
             spec.self_update = Some(v.clone());
+        }
+        if let Some(v) = &self.plugin_update {
+            spec.plugin_update = Some(v.clone());
         }
         if let Some(p) = &self.packages {
             if p.npm.is_some() {
@@ -106,6 +117,9 @@ impl HarnessOverride {
             }
             if p.winget.is_some() {
                 spec.packages.winget = p.winget.clone();
+            }
+            if p.needs_postinstall {
+                spec.packages.needs_postinstall = true;
             }
         }
         if let Some(i) = &self.install {
@@ -147,7 +161,9 @@ impl HarnessOverride {
                 .clone()
                 .unwrap_or_else(|| vec!["--version".to_string()]),
             version_regex: self.version_regex.clone(),
+            version_match: self.version_match.clone(),
             self_update: self.self_update.clone(),
+            plugin_update: self.plugin_update.clone(),
             packages: self.packages.clone().unwrap_or_default(),
             install: self.install.clone().unwrap_or_default(),
             update_cmd: self.update_cmd.clone(),
@@ -178,7 +194,11 @@ pub fn config_path() -> PathBuf {
     }
 
     if let Some(base) = directories::BaseDirs::new() {
-        return base.home_dir().join(".config").join("agents").join("config.toml");
+        return base
+            .home_dir()
+            .join(".config")
+            .join("agents")
+            .join("config.toml");
     }
 
     PathBuf::from("agents.toml")

@@ -86,7 +86,9 @@ async fn fetch_pypi_latest(client: &Client, pkg: &str) -> Result<String, String>
 
 async fn fetch_github_latest(client: &Client, repo: &str) -> Result<String, String> {
     let url = format!("https://api.github.com/repos/{repo}/releases/latest");
-    let mut req = client.get(&url).header("Accept", "application/vnd.github+json");
+    let mut req = client
+        .get(&url)
+        .header("Accept", "application/vnd.github+json");
     if let Ok(token) = std::env::var("GITHUB_TOKEN").or_else(|_| std::env::var("GH_TOKEN"))
         && !token.trim().is_empty()
     {
@@ -211,7 +213,9 @@ pub async fn check_harnesses(detected: &[DetectedHarness]) -> Vec<CheckResult> {
                 let (label, res) = match src {
                     SourceKind::Npm(pkg) => ("npm", fetch_npm_latest(&client, pkg).await),
                     SourceKind::Pypi(pkg) => ("pypi", fetch_pypi_latest(&client, pkg).await),
-                    SourceKind::GitHub(repo) => ("github", fetch_github_latest(&client, repo).await),
+                    SourceKind::GitHub(repo) => {
+                        ("github", fetch_github_latest(&client, repo).await)
+                    }
                     SourceKind::Crates(c) => ("crates.io", fetch_crates_latest(&client, c).await),
                 };
                 match res {

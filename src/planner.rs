@@ -64,10 +64,12 @@ pub fn plan_update(detected: &DetectedHarness) -> Result<UpdatePlan> {
                     spec.name
                 )
             })?;
-            CommandSpec::direct(
-                "bun",
-                vec!["install".into(), "-g".into(), format!("{pkg}@latest")],
-            )
+            let mut args = vec!["install".into(), "-g".into()];
+            if spec.packages.needs_postinstall {
+                args.push("--trust".into());
+            }
+            args.push(format!("{pkg}@latest"));
+            CommandSpec::direct("bun", args)
         }
         InstallMethod::Npm => {
             let pkg = npm_pkg.ok_or_else(|| {
@@ -112,10 +114,7 @@ pub fn plan_update(detected: &DetectedHarness) -> Result<UpdatePlan> {
                 .as_deref()
                 .or(detected.primary.detected_package.as_deref())
                 .ok_or_else(|| {
-                    anyhow::anyhow!(
-                        "cannot update {} via brew: unknown formula name",
-                        spec.name
-                    )
+                    anyhow::anyhow!("cannot update {} via brew: unknown formula name", spec.name)
                 })?;
             CommandSpec::direct("brew", vec!["upgrade".into(), formula.into()])
         }
@@ -128,10 +127,7 @@ pub fn plan_update(detected: &DetectedHarness) -> Result<UpdatePlan> {
                 .ok_or_else(|| {
                     anyhow::anyhow!("cannot update {} via brew: unknown cask name", spec.name)
                 })?;
-            CommandSpec::direct(
-                "brew",
-                vec!["upgrade".into(), "--cask".into(), cask.into()],
-            )
+            CommandSpec::direct("brew", vec!["upgrade".into(), "--cask".into(), cask.into()])
         }
         InstallMethod::Uv => {
             let pkg = spec
@@ -172,15 +168,9 @@ pub fn plan_update(detected: &DetectedHarness) -> Result<UpdatePlan> {
         }
         InstallMethod::Winget => {
             let pkg = spec.packages.winget.as_deref().ok_or_else(|| {
-                anyhow::anyhow!(
-                    "cannot update {} via winget: unknown package id",
-                    spec.name
-                )
+                anyhow::anyhow!("cannot update {} via winget: unknown package id", spec.name)
             })?;
-            CommandSpec::direct(
-                "winget",
-                vec!["upgrade".into(), "--id".into(), pkg.into()],
-            )
+            CommandSpec::direct("winget", vec!["upgrade".into(), "--id".into(), pkg.into()])
         }
     };
 
@@ -228,7 +218,9 @@ pub fn plan_install(
     };
 
     for method in candidates {
-        if let Some(cmd) = build_install_command(spec, method, available_pms, requested_method.is_some()) {
+        if let Some(cmd) =
+            build_install_command(spec, method, available_pms, requested_method.is_some())
+        {
             return Ok((method, cmd));
         }
     }
@@ -263,21 +255,25 @@ fn build_install_command(
         InstallMethod::BrewCask => {
             let cask = spec.packages.brew_cask.as_deref()?;
             has("brew").then(|| {
-                CommandSpec::direct(
-                    "brew",
-                    vec!["install".into(), "--cask".into(), cask.into()],
-                )
+                CommandSpec::direct("brew", vec!["install".into(), "--cask".into(), cask.into()])
             })
         }
         InstallMethod::Bun => {
             let pkg = spec.packages.npm.as_deref()?;
-            has("bun")
-                .then(|| CommandSpec::direct("bun", vec!["install".into(), "-g".into(), pkg.into()]))
+            has("bun").then(|| {
+                let mut args = vec!["install".into(), "-g".into()];
+                if spec.packages.needs_postinstall {
+                    args.push("--trust".into());
+                }
+                args.push(pkg.into());
+                CommandSpec::direct("bun", args)
+            })
         }
         InstallMethod::Npm => {
             let pkg = spec.packages.npm.as_deref()?;
-            has("npm")
-                .then(|| CommandSpec::direct("npm", vec!["install".into(), "-g".into(), pkg.into()]))
+            has("npm").then(|| {
+                CommandSpec::direct("npm", vec!["install".into(), "-g".into(), pkg.into()])
+            })
         }
         InstallMethod::Pnpm => {
             let pkg = spec.packages.npm.as_deref()?;
@@ -298,8 +294,7 @@ fn build_install_command(
         }
         InstallMethod::Pipx => {
             let pkg = spec.packages.pypi.as_deref()?;
-            has("pipx")
-                .then(|| CommandSpec::direct("pipx", vec!["install".into(), pkg.into()]))
+            has("pipx").then(|| CommandSpec::direct("pipx", vec!["install".into(), pkg.into()]))
         }
         InstallMethod::Cargo => {
             let crate_name = spec.packages.cargo.as_deref()?;
@@ -308,18 +303,25 @@ fn build_install_command(
         }
         InstallMethod::Scoop => {
             let pkg = spec.packages.scoop.as_deref()?;
-            has("scoop")
-                .then(|| CommandSpec::direct("scoop", vec!["install".into(), pkg.into()]))
+            has("scoop").then(|| CommandSpec::direct("scoop", vec!["install".into(), pkg.into()]))
         }
         InstallMethod::Winget => {
             let pkg = spec.packages.winget.as_deref()?;
             has("winget").then(|| {
-                CommandSpec::direct(
-                    "winget",
-                    vec!["install".into(), "--id".into(), pkg.into()],
-                )
+                CommandSpec::direct("winget", vec!["install".into(), "--id".into(), pkg.into()])
             })
         }
         InstallMethod::Unknown => None,
     }
+}
+
+pub fn plan_plugin_update(detected: &DetectedHarness) -> Option<CommandSpec> {
+    let args = detected.spec.plugin_update.as_ref()?;
+    if args.is_empty() {
+        return None;
+    }
+    Some(CommandSpec::direct(
+        detected.primary.path.to_string_lossy().to_string(),
+        args.clone(),
+    ))
 }

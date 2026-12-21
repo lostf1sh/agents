@@ -28,6 +28,7 @@ class Agents < Formula
 
   def install
     bin.install "agents"
+    generate_completions_from_executable(bin/"agents", "completions")
   end
 
   test do

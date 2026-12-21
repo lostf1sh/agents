@@ -108,6 +108,7 @@ aliases = ["oh-my-pi"]
 binaries = ["omp"]
 homepage = "https://github.com/can1357/oh-my-pi"
 version_args = ["--version"]
+plugin_update = ["update", "--plugins"]
 
 [harnesses.self_update]
 args = ["update"]
@@ -128,6 +129,7 @@ aliases = ["pi-coding-agent", "pi-mono"]
 binaries = ["pi"]
 homepage = "https://github.com/badlogic/pi-mono"
 version_args = ["--version"]
+plugin_update = ["update", "--extensions"]
 
 [harnesses.self_update]
 args = ["update", "--self"]
@@ -148,9 +150,11 @@ aliases = ["ampcode"]
 binaries = ["amp"]
 homepage = "https://ampcode.com"
 version_args = ["--version"]
+plugin_update = ["update"]
 
 [harnesses.packages]
 npm = "@ampcode/cli"
+needs_postinstall = true
 
 [harnesses.install]
 prefer = ["npm", "script", "bun"]
@@ -570,6 +574,7 @@ aliases = ["t3-code"]
 binaries = ["t3"]
 homepage = "https://t3.codes"
 version_args = ["--version"]
+version_match = "(?i)t3"
 
 [harnesses.self_update]
 args = ["update"]
@@ -599,6 +604,7 @@ aliases = ["continue-cli", "cn"]
 binaries = ["cn"]
 homepage = "https://github.com/continuedev/continue"
 version_args = ["--version"]
+version_match = "(?i)continue"
 
 [harnesses.packages]
 npm = "@continuedev/cli"
