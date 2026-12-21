@@ -1,28 +1,28 @@
 class Agents < Formula
   desc "Unified CLI to discover, check, install, diagnose, and update AI coding agent harnesses"
   homepage "https://github.com/lostf1sh/agents"
-  version "0.1.0"
+  version "0.2.0"
   license "MIT"
 
   on_macos do
     on_arm do
       url "https://github.com/lostf1sh/agents/releases/download/v#{version}/agents-aarch64-apple-darwin.tar.gz"
-      sha256 "a10e4b09905655d71e42b676d324e1629616cecc3a0e7fe99590f34df44d0067"
+      sha256 "f71b731ba39a85638f02e7e2bb30135879884fd4b17ba94d5ebbc9172de8a171"
     end
     on_intel do
       url "https://github.com/lostf1sh/agents/releases/download/v#{version}/agents-x86_64-apple-darwin.tar.gz"
-      sha256 "061ed0191122b33b47fa8576a6c29f496809de08785f89740984d31f7ec3b9f9"
+      sha256 "954bfb4fae7fd4a4143a3c898807e2d1a74f7d4cd6f9d214057e37ae8a0f6930"
     end
   end
 
   on_linux do
     on_arm do
       url "https://github.com/lostf1sh/agents/releases/download/v#{version}/agents-aarch64-unknown-linux-gnu.tar.gz"
-      sha256 "556ddca265c81a1980e8b0a3099181feaeba00b766fc3e8e1734b9b93c6c7199"
+      sha256 "2ee8f8ec20bc99af119d003343d4637efcd8d22f79244fbe45e68b3c7e43237f"
     end
     on_intel do
       url "https://github.com/lostf1sh/agents/releases/download/v#{version}/agents-x86_64-unknown-linux-gnu.tar.gz"
-      sha256 "6a3391c819be8c3263393b9c74c1bcff10c81c1a383f63d476acbab8344647aa"
+      sha256 "214194b9428413c9dc2fe31aedb2634f7d9d90ff4e80ff1819b2f145c9f410b0"
     end
   end
 
