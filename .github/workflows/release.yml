@@ -133,16 +133,16 @@ jobs:
     needs: release
     runs-on: ubuntu-latest
     steps:
-      - name: Check tap token
+      - name: Check tap deploy key
         id: check
         env:
-          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          TAP_SSH_KEY: ${{ secrets.HOMEBREW_TAP_SSH_KEY }}
         run: |
-          if [ -n "$TAP_TOKEN" ]; then
+          if [ -n "$TAP_SSH_KEY" ]; then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           else
             echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "HOMEBREW_TAP_TOKEN secret not set; skipping automatic tap update."
+            echo "HOMEBREW_TAP_SSH_KEY secret not set; skipping automatic tap update."
           fi
 
       - name: Checkout homebrew-tap
@@ -150,7 +150,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: lostf1sh/homebrew-tap
-          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          ssh-key: ${{ secrets.HOMEBREW_TAP_SSH_KEY }}
 
       - name: Update Formula/agents.rb
         if: steps.check.outputs.enabled == 'true'
