@@ -90,12 +90,14 @@ jobs:
           LINUX_X64=$(awk '{print $1}' artifacts/agents-x86_64-unknown-linux-gnu.tar.gz.sha256)
           WIN_X64=$(awk '{print $1}' artifacts/agents-x86_64-pc-windows-msvc.zip.sha256)
 
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "mac_arm=$MAC_ARM" >> "$GITHUB_OUTPUT"
-          echo "mac_x64=$MAC_X64" >> "$GITHUB_OUTPUT"
-          echo "linux_arm=$LINUX_ARM" >> "$GITHUB_OUTPUT"
-          echo "linux_x64=$LINUX_X64" >> "$GITHUB_OUTPUT"
-          echo "win_x64=$WIN_X64" >> "$GITHUB_OUTPUT"
+          {
+            echo "version=$VERSION"
+            echo "mac_arm=$MAC_ARM"
+            echo "mac_x64=$MAC_X64"
+            echo "linux_arm=$LINUX_ARM"
+            echo "linux_x64=$LINUX_X64"
+            echo "win_x64=$WIN_X64"
+          } >> "$GITHUB_OUTPUT"
 
           cat > artifacts/agents.json <<EOF
           {
@@ -130,15 +132,28 @@ jobs:
   update-homebrew-tap:
     needs: release
     runs-on: ubuntu-latest
-    if: ${{ secrets.HOMEBREW_TAP_TOKEN != '' }}
     steps:
+      - name: Check tap token
+        id: check
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [ -n "$TAP_TOKEN" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "HOMEBREW_TAP_TOKEN secret not set; skipping automatic tap update."
+          fi
+
       - name: Checkout homebrew-tap
+        if: steps.check.outputs.enabled == 'true'
         uses: actions/checkout@v4
         with:
           repository: lostf1sh/homebrew-tap
           token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
 
       - name: Update Formula/agents.rb
+        if: steps.check.outputs.enabled == 'true'
         env:
           VERSION: ${{ needs.release.outputs.version }}
           MAC_ARM: ${{ needs.release.outputs.mac_arm }}
@@ -188,6 +203,7 @@ jobs:
           EOF
 
       - name: Commit and push tap formula
+        if: steps.check.outputs.enabled == 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
