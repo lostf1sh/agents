@@ -1,0 +1,39 @@
+[package]
+name = "agents"
+version = "0.1.0"
+edition = "2024"
+description = "Unified CLI to discover, check, install, diagnose, and update AI coding agent harnesses"
+license = "MIT"
+repository = "https://github.com/lostf1sh/agents"
+keywords = ["cli", "ai", "agents", "updater", "coding-agents"]
+categories = ["command-line-utilities", "development-tools"]
+
+[[bin]]
+name = "agents"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1.0"
+clap = { version = "4.5", features = ["derive", "env"] }
+console = "0.15"
+directories = "5.0"
+futures = "0.3"
+indicatif = "0.17"
+regex = "1.11"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+semver = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tokio = { version = "1.44", features = ["macros", "rt-multi-thread", "process", "time", "sync"] }
+toml = "0.8"
+
+[dev-dependencies]
+assert_cmd = "2.0"
+predicates = "3.1"
+tempfile = "3.19"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+opt-level = "z"

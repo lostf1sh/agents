@@ -1,0 +1,1063 @@
+# Built-in AI coding agent harness registry (65 harnesses across agents, OpenClaw ecosystem, and orchestrators).
+# Users can override any entry or add custom harnesses in ~/.config/agents/config.toml.
+
+# =============================================================================
+# 1. TERMINAL CODING AGENTS
+# =============================================================================
+
+[[harnesses]]
+id = "claude"
+name = "Claude Code"
+category = "agent"
+aliases = ["claude-code", "anthropic"]
+binaries = ["claude"]
+homepage = "https://docs.anthropic.com/en/docs/claude-code"
+version_args = ["--version"]
+
+[harnesses.self_update]
+args = ["update"]
+prefer_over_pm = false
+
+[harnesses.packages]
+npm = "@anthropic-ai/claude-code"
+brew_cask = "claude-code"
+
+[harnesses.install]
+prefer = ["script", "brew_cask", "npm", "bun"]
+unix_script = "curl -fsSL https://claude.ai/install.sh | bash"
+windows_script = "irm https://claude.ai/install.ps1 | iex"
+
+[[harnesses]]
+id = "codex"
+name = "OpenAI Codex"
+category = "agent"
+aliases = ["codex-cli", "openai-codex"]
+binaries = ["codex"]
+homepage = "https://github.com/openai/codex"
+version_args = ["--version"]
+
+[harnesses.self_update]
+args = ["update"]
+prefer_over_pm = false
+
+[harnesses.packages]
+npm = "@openai/codex"
+brew_cask = "codex"
+github = "openai/codex"
+
+[harnesses.install]
+prefer = ["brew_cask", "npm", "bun"]
+
+[[harnesses]]
+id = "agy"
+name = "Antigravity CLI"
+category = "agent"
+aliases = ["antigravity", "antigravity-cli"]
+binaries = ["agy"]
+homepage = "https://antigravity.codes"
+version_args = ["--version"]
+
+[harnesses.self_update]
+args = ["update"]
+prefer_over_pm = true
+
+[[harnesses]]
+id = "gemini"
+name = "Gemini CLI"
+category = "agent"
+aliases = ["gemini-cli"]
+binaries = ["gemini"]
+homepage = "https://github.com/google-gemini/gemini-cli"
+version_args = ["--version"]
+
+[harnesses.packages]
+npm = "@google/gemini-cli"
+brew_formula = "gemini-cli"
+github = "google-gemini/gemini-cli"
+
+[harnesses.install]
+prefer = ["brew_formula", "npm", "bun"]
+
+[[harnesses]]
+id = "opencode"
+name = "OpenCode"
+category = "agent"
+aliases = ["open-code"]
+binaries = ["opencode"]
+homepage = "https://opencode.ai"
+version_args = ["--version"]
+
+[harnesses.self_update]
+args = ["upgrade"]
+prefer_over_pm = false
+
+[harnesses.packages]
+npm = "opencode-ai"
+brew_formula = "anomalyco/tap/opencode"
+github = "anomalyco/opencode"
+
+[harnesses.install]
+prefer = ["script", "brew_formula", "bun", "npm"]
+unix_script = "curl -fsSL https://opencode.ai/install | bash"
+
+[[harnesses]]
+id = "omp"
+name = "Oh My Pi"
+category = "agent"
+aliases = ["oh-my-pi"]
+binaries = ["omp"]
+homepage = "https://github.com/can1357/oh-my-pi"
+version_args = ["--version"]
+
+[harnesses.self_update]
+args = ["update"]
+prefer_over_pm = true
+
+[harnesses.packages]
+npm = "@oh-my-pi/pi-coding-agent"
+github = "can1357/oh-my-pi"
+
+[harnesses.install]
+prefer = ["bun", "npm"]
+
+[[harnesses]]
+id = "pi"
+name = "Pi"
+category = "agent"
+aliases = ["pi-coding-agent", "pi-mono"]
+binaries = ["pi"]
+homepage = "https://github.com/badlogic/pi-mono"
+version_args = ["--version"]
+
+[harnesses.self_update]
+args = ["update", "--self"]
+prefer_over_pm = false
+
+[harnesses.packages]
+npm = "@mariozechner/pi-coding-agent"
+github = "badlogic/pi-mono"
+
+[harnesses.install]
+prefer = ["npm", "bun"]
+
+[[harnesses]]
+id = "amp"
+name = "Amp"
+category = "agent"
+aliases = ["ampcode"]
+binaries = ["amp"]
+homepage = "https://ampcode.com"
+version_args = ["--version"]
+
+[harnesses.packages]
+npm = "@ampcode/cli"
+
+[harnesses.install]
+prefer = ["npm", "script", "bun"]
+unix_script = "curl -fsSL https://ampcode.com/install.sh | bash"
+
+[[harnesses]]
+id = "grok"
+name = "Grok Build"
+category = "agent"
+aliases = ["grok-build", "xai-grok"]
+binaries = ["grok"]
+homepage = "https://github.com/xai-org/grok-build"
+version_args = ["--version"]
+
+[harnesses.self_update]
+args = ["update"]
+prefer_over_pm = false
+
+[harnesses.packages]
+github = "xai-org/grok-build"
+
+[[harnesses]]
+id = "hermes"
+name = "Hermes Agent"
+category = "agent"
+aliases = ["hermes-agent", "nous-hermes"]
+binaries = ["hermes"]
+homepage = "https://github.com/NousResearch/hermes-agent"
+version_args = ["--version"]
+
+[harnesses.self_update]
+args = ["update"]
+prefer_over_pm = false
+
+[harnesses.packages]
+brew_formula = "hermes-agent"
+github = "NousResearch/hermes-agent"
+
+[harnesses.install]
+prefer = ["script", "brew_formula"]
+unix_script = "curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash"
+
+[[harnesses]]
+id = "copilot"
+name = "GitHub Copilot CLI"
+category = "agent"
+aliases = ["github-copilot", "copilot-cli"]
+binaries = ["copilot"]
+homepage = "https://github.com/github/copilot-cli"
+version_args = ["--version"]
+
+[harnesses.packages]
+npm = "@github/copilot"
+brew_cask = "copilot-cli"
+github = "github/copilot-cli"
+
+[harnesses.install]
+prefer = ["npm", "bun", "brew_cask"]
+
+[[harnesses]]
+id = "cursor"
+name = "Cursor CLI"
+category = "agent"
+aliases = ["cursor-agent", "cursor-cli"]
+binaries = ["cursor-agent"]
+homepage = "https://cursor.com/cli"
+version_args = ["--version"]
+
+[harnesses.self_update]
+args = ["update"]
+prefer_over_pm = true
+
+[harnesses.install]
+prefer = ["script"]
+unix_script = "curl https://cursor.com/install -fsS | bash"
+
+[[harnesses]]
+id = "droid"
+name = "Factory Droid"
+category = "agent"
+aliases = ["factory", "factory-droid"]
+binaries = ["droid"]
+homepage = "https://factory.ai"
+version_args = ["--version"]
+
+[harnesses.self_update]
+args = ["update"]
+prefer_over_pm = true
+
+[harnesses.packages]
+github = "Factory-AI/factory"
+
+[harnesses.install]
+prefer = ["script"]
+unix_script = "curl -fsSL https://app.factory.ai/cli | sh"
+windows_script = "irm https://app.factory.ai/cli/windows | iex"
+
+[[harnesses]]
+id = "kiro"
+name = "Kiro CLI"
+category = "agent"
+aliases = ["kiro-cli"]
+binaries = ["kiro-cli", "kiro"]
+homepage = "https://kiro.dev/cli"
+version_args = ["--version"]
+
+[harnesses.self_update]
+args = ["update"]
+prefer_over_pm = false
+
+[harnesses.packages]
+brew_cask = "kiro-cli"
+
+[harnesses.install]
+prefer = ["script", "brew_cask"]
+unix_script = "curl -fsSL https://cli.kiro.dev/install | bash"
+
+[[harnesses]]
+id = "kilo"
+name = "Kilo Code CLI"
+category = "agent"
+aliases = ["kilocode", "kilo-code"]
+binaries = ["kilo", "kilocode"]
+homepage = "https://github.com/Kilo-Org/kilocode"
+version_args = ["--version"]
+
+[harnesses.packages]
+npm = "@kilocode/cli"
+brew_formula = "Kilo-Org/tap/kilo"
+github = "Kilo-Org/kilocode"
+
+[harnesses.install]
+prefer = ["npm", "bun", "brew_formula", "script"]
+unix_script = "curl -fsSL https://kilo.ai/cli/install | bash"
+
+[[harnesses]]
+id = "cline"
+name = "Cline CLI"
+category = "agent"
+aliases = ["cline-cli"]
+binaries = ["cline"]
+homepage = "https://cline.bot"
+version_args = ["--version"]
+
+[harnesses.packages]
+npm = "cline"
+github = "cline/cline"
+
+[harnesses.install]
+prefer = ["npm", "bun"]
+
+[[harnesses]]
+id = "roo"
+name = "Roo Code CLI"
+category = "agent"
+aliases = ["roo-code", "roocode"]
+binaries = ["roo"]
+homepage = "https://github.com/RooCodeInc/Roo-Code"
+version_args = ["--version"]
+
+[harnesses.packages]
+github = "RooCodeInc/Roo-Code"
+
+[[harnesses]]
+id = "aider"
+name = "Aider"
+category = "agent"
+aliases = ["aider-chat"]
+binaries = ["aider"]
+homepage = "https://aider.chat"
+version_args = ["--version"]
+
+[harnesses.packages]
+pypi = "aider-chat"
+brew_formula = "aider"
+github = "Aider-AI/aider"
+
+[harnesses.install]
+prefer = ["uv", "pipx", "brew_formula"]
+
+[[harnesses]]
+id = "cecli"
+name = "cecli"
+category = "agent"
+aliases = ["aider-ce"]
+binaries = ["cecli"]
+homepage = "https://github.com/cecli-dev/cecli"
+version_args = ["--version"]
+
+[harnesses.packages]
+pypi = "cecli"
+github = "cecli-dev/cecli"
+
+[harnesses.install]
+prefer = ["uv", "pipx"]
+
+[[harnesses]]
+id = "goose"
+name = "Goose"
+category = "agent"
+aliases = ["block-goose"]
+binaries = ["goose"]
+homepage = "https://block.github.io/goose"
+version_args = ["--version"]
+
+[harnesses.self_update]
+args = ["update"]
+prefer_over_pm = false
+
+[harnesses.packages]
+brew_formula = "block-goose-cli"
+github = "aaif-goose/goose"
+
+[harnesses.install]
+prefer = ["brew_formula", "script"]
+unix_script = "curl -fsSL https://github.com/aaif-goose/goose/releases/download/stable/download_cli.sh | bash"
+
+[[harnesses]]
+id = "qwen"
+name = "Qwen Code"
+category = "agent"
+aliases = ["qwen-code"]
+binaries = ["qwen"]
+homepage = "https://github.com/QwenLM/qwen-code"
+version_args = ["--version"]
+
+[harnesses.packages]
+npm = "@qwen-code/qwen-code"
+brew_formula = "qwen-code"
+github = "QwenLM/qwen-code"
+
+[harnesses.install]
+prefer = ["npm", "bun", "brew_formula"]
+
+[[harnesses]]
+id = "vibe"
+name = "Mistral Vibe"
+category = "agent"
+aliases = ["mistral-vibe"]
+binaries = ["vibe"]
+homepage = "https://github.com/mistralai/mistral-vibe"
+version_args = ["--version"]
+
+[harnesses.packages]
+pypi = "mistral-vibe"
+github = "mistralai/mistral-vibe"
+
+[harnesses.install]
+prefer = ["uv", "pipx"]
+
+[[harnesses]]
+id = "kimi"
+name = "Kimi Code"
+category = "agent"
+aliases = ["kimi-code"]
+binaries = ["kimi"]
+homepage = "https://github.com/MoonshotAI/kimi-code"
+version_args = ["--version"]
+
+[harnesses.packages]
+npm = "@moonshot-ai/kimi-code"
+github = "MoonshotAI/kimi-code"
+
+[harnesses.install]
+prefer = ["npm", "bun"]
+
+[[harnesses]]
+id = "kimi-cli"
+name = "Kimi CLI"
+category = "agent"
+aliases = ["moonshot-kimi"]
+binaries = ["kimi-cli"]
+homepage = "https://github.com/MoonshotAI/kimi-cli"
+version_args = ["--version"]
+
+[harnesses.packages]
+pypi = "kimi-cli"
+github = "MoonshotAI/kimi-cli"
+
+[harnesses.install]
+prefer = ["uv", "pipx"]
+
+[[harnesses]]
+id = "mimo"
+name = "MiMo Code"
+category = "agent"
+aliases = ["mimo-code", "xiaomi-mimo"]
+binaries = ["mimo"]
+homepage = "https://github.com/XiaomiMiMo/MiMo-Code"
+version_args = ["--version"]
+
+[harnesses.packages]
+npm = "@xiaomi-mimo/cli"
+github = "XiaomiMiMo/MiMo-Code"
+
+[harnesses.install]
+prefer = ["npm", "bun"]
+
+[[harnesses]]
+id = "crush"
+name = "Crush"
+category = "agent"
+aliases = ["charm-crush"]
+binaries = ["crush"]
+homepage = "https://github.com/charmbracelet/crush"
+version_args = ["--version"]
+
+[harnesses.packages]
+brew_formula = "charmbracelet/tap/crush"
+npm = "@charmland/crush"
+github = "charmbracelet/crush"
+
+[harnesses.install]
+prefer = ["brew_formula", "npm", "bun"]
+
+[[harnesses]]
+id = "auggie"
+name = "Auggie (Augment)"
+category = "agent"
+aliases = ["augment", "augment-cli"]
+binaries = ["auggie"]
+homepage = "https://github.com/augmentcode/auggie"
+version_args = ["--version"]
+
+[harnesses.packages]
+npm = "@augmentcode/auggie"
+github = "augmentcode/auggie"
+
+[harnesses.install]
+prefer = ["npm", "bun"]
+
+[[harnesses]]
+id = "junie"
+name = "JetBrains Junie CLI"
+category = "agent"
+aliases = ["junie-cli"]
+binaries = ["junie"]
+homepage = "https://junie.jetbrains.com"
+version_args = ["--version"]
+
+[harnesses.self_update]
+args = ["update"]
+prefer_over_pm = false
+
+[[harnesses]]
+id = "muse"
+name = "Meta Muse Code"
+category = "agent"
+aliases = ["muse-code"]
+binaries = ["muse"]
+homepage = "https://dev.meta.ai/docs/muse-code"
+version_args = ["--version"]
+
+[harnesses.self_update]
+args = ["update"]
+prefer_over_pm = false
+
+[[harnesses]]
+id = "devin"
+name = "Devin CLI"
+category = "agent"
+aliases = ["devin-cli"]
+binaries = ["devin"]
+homepage = "https://devin.ai"
+version_args = ["--version"]
+
+[harnesses.self_update]
+args = ["update"]
+prefer_over_pm = false
+
+[[harnesses]]
+id = "pool"
+name = "Poolside"
+category = "agent"
+aliases = ["poolside"]
+binaries = ["pool"]
+homepage = "https://github.com/poolsideai/pool"
+version_args = ["--version"]
+
+[harnesses.self_update]
+args = ["update"]
+prefer_over_pm = false
+
+[harnesses.packages]
+github = "poolsideai/pool"
+
+[[harnesses]]
+id = "ante"
+name = "Ante"
+category = "agent"
+aliases = ["antigma-ante"]
+binaries = ["ante"]
+homepage = "https://github.com/AntigmaLabs/ante"
+version_args = ["--version"]
+
+[harnesses.packages]
+github = "AntigmaLabs/ante"
+
+[[harnesses]]
+id = "autolith"
+name = "Autolith"
+category = "agent"
+aliases = ["autolith-agent"]
+binaries = ["autolith"]
+homepage = "https://autolith.dev"
+version_args = ["--version"]
+
+[harnesses.self_update]
+args = ["update"]
+prefer_over_pm = true
+
+[[harnesses]]
+id = "t3"
+name = "T3 Code"
+category = "agent"
+aliases = ["t3-code"]
+binaries = ["t3"]
+homepage = "https://t3.codes"
+version_args = ["--version"]
+
+[harnesses.self_update]
+args = ["update"]
+prefer_over_pm = true
+
+[[harnesses]]
+id = "openhands"
+name = "OpenHands CLI"
+category = "agent"
+aliases = ["opendevin"]
+binaries = ["openhands"]
+homepage = "https://github.com/OpenHands/OpenHands-CLI"
+version_args = ["--version"]
+
+[harnesses.packages]
+pypi = "openhands"
+github = "OpenHands/OpenHands-CLI"
+
+[harnesses.install]
+prefer = ["uv", "pipx"]
+
+[[harnesses]]
+id = "continue"
+name = "Continue CLI"
+category = "agent"
+aliases = ["continue-cli", "cn"]
+binaries = ["cn"]
+homepage = "https://github.com/continuedev/continue"
+version_args = ["--version"]
+
+[harnesses.packages]
+npm = "@continuedev/cli"
+github = "continuedev/continue"
+
+[harnesses.install]
+prefer = ["npm", "bun"]
+
+[[harnesses]]
+id = "codebuff"
+name = "Codebuff"
+category = "agent"
+aliases = []
+binaries = ["codebuff"]
+homepage = "https://github.com/CodebuffAI/codebuff"
+version_args = ["--version"]
+
+[harnesses.packages]
+npm = "codebuff"
+github = "CodebuffAI/codebuff"
+
+[harnesses.install]
+prefer = ["npm", "bun"]
+
+[[harnesses]]
+id = "forge"
+name = "ForgeCode"
+category = "agent"
+aliases = ["forgecode"]
+binaries = ["forge"]
+homepage = "https://github.com/antinomyhq/forge"
+version_args = ["--version"]
+
+[harnesses.packages]
+npm = "forgecode"
+brew_formula = "antinomyhq/forge/forge"
+github = "antinomyhq/forge"
+
+[harnesses.install]
+prefer = ["brew_formula", "npm", "bun"]
+
+[[harnesses]]
+id = "letta"
+name = "Letta Code"
+category = "agent"
+aliases = ["letta-code", "memgpt"]
+binaries = ["letta"]
+homepage = "https://github.com/letta-ai/letta-code"
+version_args = ["--version"]
+
+[harnesses.packages]
+npm = "@letta-ai/letta-code"
+github = "letta-ai/letta-code"
+
+[harnesses.install]
+prefer = ["npm", "bun"]
+
+[[harnesses]]
+id = "deepagents"
+name = "Deep Agents Code"
+category = "agent"
+aliases = ["deepagents-code", "langchain-deepagents"]
+binaries = ["deepagents"]
+homepage = "https://github.com/langchain-ai/deepagents"
+version_args = ["--version"]
+
+[harnesses.packages]
+pypi = "deepagents-code"
+github = "langchain-ai/deepagents"
+
+[harnesses.install]
+prefer = ["uv", "pipx"]
+
+[[harnesses]]
+id = "plandex"
+name = "Plandex"
+category = "agent"
+aliases = []
+binaries = ["plandex"]
+homepage = "https://github.com/plandex-ai/plandex"
+version_args = ["--version"]
+
+[harnesses.packages]
+github = "plandex-ai/plandex"
+
+[harnesses.install]
+prefer = ["script"]
+unix_script = "curl -sL https://plandex.ai/install.sh | bash"
+
+[[harnesses]]
+id = "codewhale"
+name = "CodeWhale"
+category = "agent"
+aliases = ["deepseek-tui"]
+binaries = ["codewhale"]
+homepage = "https://github.com/Hmbown/CodeWhale"
+version_args = ["--version"]
+
+[harnesses.packages]
+cargo = "codewhale"
+github = "Hmbown/CodeWhale"
+
+[harnesses.install]
+prefer = ["cargo"]
+
+[[harnesses]]
+id = "jcode"
+name = "jcode"
+category = "agent"
+aliases = []
+binaries = ["jcode"]
+homepage = "https://github.com/1jehuang/jcode"
+version_args = ["--version"]
+
+[harnesses.packages]
+github = "1jehuang/jcode"
+
+[[harnesses]]
+id = "gptme"
+name = "gptme"
+category = "agent"
+aliases = []
+binaries = ["gptme"]
+homepage = "https://github.com/gptme/gptme"
+version_args = ["--version"]
+
+[harnesses.packages]
+pypi = "gptme"
+github = "gptme/gptme"
+
+[harnesses.install]
+prefer = ["uv", "pipx"]
+
+[[harnesses]]
+id = "tau"
+name = "Hugging Face Tau"
+category = "agent"
+aliases = ["tau-ai"]
+binaries = ["tau"]
+homepage = "https://github.com/huggingface/tau"
+version_args = ["--version"]
+
+[harnesses.packages]
+pypi = "tau-ai"
+github = "huggingface/tau"
+
+[harnesses.install]
+prefer = ["uv", "pipx"]
+
+[[harnesses]]
+id = "nanocoder"
+name = "Nanocoder"
+category = "agent"
+aliases = []
+binaries = ["nanocoder"]
+homepage = "https://github.com/Nano-Collective/nanocoder"
+version_args = ["--version"]
+
+[harnesses.packages]
+npm = "@nanocollective/nanocoder"
+github = "Nano-Collective/nanocoder"
+
+[harnesses.install]
+prefer = ["npm", "bun"]
+
+[[harnesses]]
+id = "vtcode"
+name = "VT Code"
+category = "agent"
+aliases = ["vt-code"]
+binaries = ["vtcode"]
+homepage = "https://github.com/vinhnx/vtcode"
+version_args = ["--version"]
+
+[harnesses.packages]
+cargo = "vtcode"
+github = "vinhnx/vtcode"
+
+[harnesses.install]
+prefer = ["cargo"]
+
+[[harnesses]]
+id = "neovate"
+name = "Neovate Code"
+category = "agent"
+aliases = ["neovate-code"]
+binaries = ["neovate"]
+homepage = "https://github.com/neovateai/neovate-code"
+version_args = ["--version"]
+
+[harnesses.packages]
+npm = "@neovate/code"
+github = "neovateai/neovate-code"
+
+[harnesses.install]
+prefer = ["npm", "bun"]
+
+[[harnesses]]
+id = "maki"
+name = "Maki"
+category = "agent"
+aliases = []
+binaries = ["maki"]
+homepage = "https://github.com/tontinton/maki"
+version_args = ["--version"]
+
+[harnesses.packages]
+github = "tontinton/maki"
+
+[[harnesses]]
+id = "octomind"
+name = "Octomind"
+category = "agent"
+aliases = []
+binaries = ["octomind"]
+homepage = "https://github.com/muvon/octomind"
+version_args = ["--version"]
+
+[harnesses.packages]
+github = "muvon/octomind"
+
+[[harnesses]]
+id = "interpreter"
+name = "Open Interpreter"
+category = "agent"
+aliases = ["open-interpreter"]
+binaries = ["interpreter"]
+homepage = "https://github.com/OpenInterpreter/open-interpreter"
+version_args = ["--version"]
+
+[harnesses.packages]
+pypi = "open-interpreter"
+github = "OpenInterpreter/open-interpreter"
+
+[harnesses.install]
+prefer = ["uv", "pipx"]
+
+# =============================================================================
+# 2. OPENCLAW ECOSYSTEM
+# =============================================================================
+
+[[harnesses]]
+id = "openclaw"
+name = "OpenClaw"
+category = "openclaw"
+aliases = ["clawbot"]
+binaries = ["openclaw"]
+homepage = "https://github.com/openclaw/openclaw"
+version_args = ["--version"]
+
+[harnesses.self_update]
+args = ["update"]
+prefer_over_pm = true
+
+[harnesses.packages]
+npm = "openclaw"
+github = "openclaw/openclaw"
+
+[harnesses.install]
+prefer = ["script", "npm", "bun"]
+unix_script = "curl -fsSL https://openclaw.ai/install.sh | bash"
+windows_script = "iwr -useb https://openclaw.ai/install.ps1 | iex"
+
+[[harnesses]]
+id = "nanobot"
+name = "nanobot"
+category = "openclaw"
+aliases = []
+binaries = ["nanobot"]
+homepage = "https://github.com/HKUDS/nanobot"
+version_args = ["--version"]
+
+[harnesses.packages]
+pypi = "nanobot-ai"
+github = "HKUDS/nanobot"
+
+[harnesses.install]
+prefer = ["uv", "pipx"]
+
+[[harnesses]]
+id = "zeroclaw"
+name = "ZeroClaw"
+category = "openclaw"
+aliases = []
+binaries = ["zeroclaw"]
+homepage = "https://github.com/zeroclaw-labs/zeroclaw"
+version_args = ["--version"]
+
+[harnesses.packages]
+github = "zeroclaw-labs/zeroclaw"
+
+[[harnesses]]
+id = "picoclaw"
+name = "PicoClaw"
+category = "openclaw"
+aliases = []
+binaries = ["picoclaw"]
+homepage = "https://github.com/sipeed/picoclaw"
+version_args = ["--version"]
+
+[harnesses.packages]
+github = "sipeed/picoclaw"
+
+[[harnesses]]
+id = "ironclaw"
+name = "IronClaw"
+category = "openclaw"
+aliases = []
+binaries = ["ironclaw"]
+homepage = "https://github.com/nearai/ironclaw"
+version_args = ["--version"]
+
+[harnesses.packages]
+github = "nearai/ironclaw"
+
+[[harnesses]]
+id = "nullclaw"
+name = "NullClaw"
+category = "openclaw"
+aliases = []
+binaries = ["nullclaw"]
+homepage = "https://github.com/nullclaw/nullclaw"
+version_args = ["--version"]
+
+[harnesses.packages]
+github = "nullclaw/nullclaw"
+
+[[harnesses]]
+id = "moltis"
+name = "Moltis"
+category = "openclaw"
+aliases = []
+binaries = ["moltis"]
+homepage = "https://github.com/moltis-org/moltis"
+version_args = ["--version"]
+
+[harnesses.packages]
+github = "moltis-org/moltis"
+
+# =============================================================================
+# 3. HARNESSES, MULTIPLEXERS & ORCHESTRATORS
+# =============================================================================
+
+[[harnesses]]
+id = "herdr"
+name = "Herdr"
+category = "orchestrator"
+aliases = []
+binaries = ["herdr"]
+homepage = "https://github.com/herdrdev/herdr"
+version_args = ["--version"]
+
+[harnesses.self_update]
+args = ["update"]
+prefer_over_pm = false
+
+[harnesses.packages]
+github = "herdrdev/herdr"
+
+[[harnesses]]
+id = "orca"
+name = "Orca (Stably)"
+category = "orchestrator"
+aliases = ["stably-orca"]
+binaries = ["orca"]
+homepage = "https://github.com/stablyai/orca"
+version_args = ["--version"]
+
+[harnesses.packages]
+github = "stablyai/orca"
+
+[[harnesses]]
+id = "cmux"
+name = "cmux"
+category = "orchestrator"
+aliases = []
+binaries = ["cmux"]
+homepage = "https://github.com/manaflow-ai/cmux"
+version_args = ["--version"]
+
+[harnesses.packages]
+github = "manaflow-ai/cmux"
+
+[[harnesses]]
+id = "aoe"
+name = "Agent of Empires"
+category = "orchestrator"
+aliases = ["agent-of-empires"]
+binaries = ["aoe"]
+homepage = "https://github.com/njbrake/agent-of-empires"
+version_args = ["--version"]
+
+[harnesses.packages]
+brew_formula = "agent-of-empires"
+github = "njbrake/agent-of-empires"
+
+[harnesses.install]
+prefer = ["brew_formula"]
+
+[[harnesses]]
+id = "agent-deck"
+name = "Agent Deck"
+category = "orchestrator"
+aliases = []
+binaries = ["agent-deck"]
+homepage = "https://github.com/asheshgoplani/agent-deck"
+version_args = ["--version"]
+
+[harnesses.packages]
+github = "asheshgoplani/agent-deck"
+
+[[harnesses]]
+id = "paseo"
+name = "Paseo"
+category = "orchestrator"
+aliases = []
+binaries = ["paseo"]
+homepage = "https://github.com/getpaseo/paseo"
+version_args = ["--version"]
+
+[harnesses.packages]
+github = "getpaseo/paseo"
+
+[[harnesses]]
+id = "happy"
+name = "Happy"
+category = "orchestrator"
+aliases = ["happy-coder"]
+binaries = ["happy"]
+homepage = "https://github.com/slopus/happy"
+version_args = ["--version"]
+
+[harnesses.packages]
+npm = "happy-coder"
+github = "slopus/happy"
+
+[harnesses.install]
+prefer = ["npm", "bun"]
+
+[[harnesses]]
+id = "omnigent"
+name = "Omnigent"
+category = "orchestrator"
+aliases = []
+binaries = ["omnigent"]
+homepage = "https://github.com/omnigent-ai/omnigent"
+version_args = ["--version"]
+
+[harnesses.packages]
+github = "omnigent-ai/omnigent"
+
+[[harnesses]]
+id = "multica"
+name = "Multica"
+category = "orchestrator"
+aliases = []
+binaries = ["multica"]
+homepage = "https://github.com/multica-ai/multica"
+version_args = ["--version"]
+
+[harnesses.packages]
+github = "multica-ai/multica"
