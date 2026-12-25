@@ -66,6 +66,23 @@ impl InstallMethod {
         }
     }
 
+    /// The package manager executable this method shells out to, if any.
+    pub fn program(&self) -> Option<&'static str> {
+        match self {
+            Self::BrewFormula | Self::BrewCask => Some("brew"),
+            Self::Bun
+            | Self::Npm
+            | Self::Pnpm
+            | Self::Yarn
+            | Self::Uv
+            | Self::Pipx
+            | Self::Cargo
+            | Self::Scoop
+            | Self::Winget => Some(self.as_str()),
+            Self::Standalone | Self::Script | Self::Unknown => None,
+        }
+    }
+
     pub fn lock_group(&self) -> LockGroup {
         match self {
             Self::BrewFormula | Self::BrewCask => LockGroup::Brew,
@@ -146,6 +163,9 @@ pub struct HarnessSpec {
     #[serde(default)]
     pub binaries: Vec<String>,
     pub homepage: Option<String>,
+    /// GitHub `owner/repo` with release notes, if it differs from `packages.github`. Unlike that
+    /// one, it is never used to look up the latest version.
+    pub changelog_repo: Option<String>,
     #[serde(default = "default_version_args")]
     pub version_args: Vec<String>,
     pub version_regex: Option<String>,
@@ -159,6 +179,13 @@ pub struct HarnessSpec {
     pub packages: PackageSources,
     #[serde(default)]
     pub install: InstallSpec,
+    /// Optional arguments passed to a standalone binary to switch to a specific version.
+    /// `{version}` is substituted (e.g. `["install", "{version}"]`).
+    pub version_cmd: Option<Vec<String>>,
+    /// Program directories (`~/...`) deleted when a standalone install living inside them is
+    /// uninstalled. Never list config or session data here.
+    #[serde(default)]
+    pub uninstall_paths: Vec<String>,
     /// Optional custom update command override from user config.
     pub update_cmd: Option<Vec<String>>,
     /// If true, skipped during `agents update` unless explicitly named.
@@ -166,6 +193,9 @@ pub struct HarnessSpec {
     pub disabled: bool,
     /// Optional forced install method from user config.
     pub method_override: Option<InstallMethod>,
+    /// Version this harness is held at. Only settable from user config.
+    #[serde(default, skip_deserializing)]
+    pub pin: Option<String>,
 }
 
 fn default_version_args() -> Vec<String> {
@@ -203,6 +233,16 @@ pub struct DetectedHarness {
     pub version: Option<String>,
     /// Raw error output if `--version` failed.
     pub version_error: Option<String>,
+}
+
+impl DetectedHarness {
+    /// The pinned version, if this harness is pinned and already sitting on it.
+    pub fn held_pin(&self) -> Option<&str> {
+        self.spec
+            .pin
+            .as_deref()
+            .filter(|pin| self.version.as_deref() == Some(*pin))
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -246,6 +286,10 @@ pub struct UpdatePlan {
     pub current_version: Option<String>,
     pub command: CommandSpec,
     pub lock_group: String,
+    /// Exact version the command must produce; `None` means "whatever is latest".
+    pub target_version: Option<String>,
+    /// True if `command` only updates plugins and leaves the harness itself alone.
+    pub plugins_only: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -273,6 +317,36 @@ pub struct UpdateOutcome {
     pub stderr: Option<String>,
     #[serde(default)]
     pub plugins_updated: Option<bool>,
+    /// True if the installed version is different (or the binary broke) after the command ran.
+    #[serde(default)]
+    pub changed: bool,
+}
+
+impl UpdateOutcome {
+    /// Outcome for a harness settled without running any command.
+    pub fn resolved(
+        detected: DetectedHarness,
+        status: UpdateStatus,
+        message: impl Into<String>,
+    ) -> Self {
+        Self {
+            harness_id: detected.spec.id,
+            harness_name: detected.spec.name,
+            method: detected.primary.method,
+            command: String::new(),
+            new_version: (status == UpdateStatus::UpToDate)
+                .then(|| detected.version.clone())
+                .flatten(),
+            status,
+            old_version: detected.version,
+            duration_ms: 0,
+            message: Some(message.into()),
+            stdout: None,
+            stderr: None,
+            plugins_updated: None,
+            changed: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -284,6 +358,8 @@ pub struct CheckResult {
     pub installed_version: Option<String>,
     pub latest_version: Option<String>,
     pub latest_source: Option<String>,
+    /// Version the harness is pinned to. When set, `outdated` compares against the pin.
+    pub pinned: Option<String>,
     pub outdated: Option<bool>,
     pub error: Option<String>,
 }
@@ -300,6 +376,7 @@ pub enum Severity {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum FixAction {
     RemoveFile { path: PathBuf },
+    RemoveDir { path: PathBuf },
     RunCommand { command: CommandSpec },
 }
 
@@ -307,6 +384,7 @@ impl FixAction {
     pub fn describe(&self) -> String {
         match self {
             Self::RemoveFile { path } => format!("rm {}", path.display()),
+            Self::RemoveDir { path } => format!("rm -r {}", path.display()),
             Self::RunCommand { command } => command.display_command(),
         }
     }

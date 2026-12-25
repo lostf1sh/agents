@@ -1,7 +1,7 @@
 use crate::model::{
     HarnessCategory, HarnessSpec, InstallMethod, InstallSpec, PackageSources, SelfUpdateSpec,
 };
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::env;
@@ -18,6 +18,8 @@ pub struct UserConfig {
     pub exclude: Vec<String>,
     /// Optional custom URL for `agents registry update`.
     pub registry_url: Option<String>,
+    /// Base64 Ed25519 public key that signs `registry_url` (defaults to the official key).
+    pub registry_public_key: Option<String>,
     #[serde(default)]
     pub harnesses: BTreeMap<String, HarnessOverride>,
 }
@@ -29,6 +31,7 @@ impl Default for UserConfig {
             timeout_secs: default_timeout_secs(),
             exclude: Vec::new(),
             registry_url: None,
+            registry_public_key: None,
             harnesses: BTreeMap::new(),
         }
     }
@@ -56,9 +59,12 @@ pub struct HarnessOverride {
     pub plugin_update: Option<Vec<String>>,
     pub packages: Option<PackageSources>,
     pub install: Option<InstallSpec>,
+    pub version_cmd: Option<Vec<String>>,
     pub update_cmd: Option<Vec<String>>,
     pub disabled: Option<bool>,
     pub method: Option<InstallMethod>,
+    /// Hold the harness at this exact version.
+    pub pin: Option<String>,
 }
 
 impl HarnessOverride {
@@ -133,8 +139,14 @@ impl HarnessOverride {
                 spec.install.windows_script = i.windows_script.clone();
             }
         }
+        if let Some(v) = &self.version_cmd {
+            spec.version_cmd = Some(v.clone());
+        }
         if let Some(v) = &self.update_cmd {
             spec.update_cmd = Some(v.clone());
+        }
+        if let Some(v) = &self.pin {
+            spec.pin = Some(v.clone());
         }
         if let Some(v) = self.disabled {
             spec.disabled = v;
@@ -156,6 +168,7 @@ impl HarnessOverride {
             aliases: self.aliases.clone().unwrap_or_default(),
             binaries,
             homepage: self.homepage.clone(),
+            changelog_repo: None,
             version_args: self
                 .version_args
                 .clone()
@@ -166,9 +179,12 @@ impl HarnessOverride {
             plugin_update: self.plugin_update.clone(),
             packages: self.packages.clone().unwrap_or_default(),
             install: self.install.clone().unwrap_or_default(),
+            version_cmd: self.version_cmd.clone(),
+            uninstall_paths: Vec::new(),
             update_cmd: self.update_cmd.clone(),
             disabled: self.disabled.unwrap_or(false),
             method_override: self.method,
+            pin: self.pin.clone(),
         }
     }
 }
@@ -210,9 +226,94 @@ pub fn load_config(path: &Path) -> Result<UserConfig> {
     }
     let raw = fs::read_to_string(path)
         .with_context(|| format!("failed to read config file {}", path.display()))?;
-    let cfg: UserConfig = toml::from_str(&raw)
+    let mut cfg: UserConfig = toml::from_str(&raw)
         .with_context(|| format!("failed to parse TOML in {}", path.display()))?;
+    for (id, harness) in &mut cfg.harnesses {
+        if let Some(pin) = &mut harness.pin {
+            *pin = normalize_version(pin)
+                .with_context(|| format!("invalid pin for `{id}` in {}", path.display()))?;
+        }
+    }
     Ok(cfg)
+}
+
+/// Validate a user-supplied version and strip a leading `v` (`v1.2.3` -> `1.2.3`).
+pub fn normalize_version(raw: &str) -> Result<String> {
+    let version = raw.trim();
+    let version = version
+        .strip_prefix('v')
+        .filter(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
+        .unwrap_or(version);
+    let valid = version.starts_with(|c: char| c.is_ascii_digit())
+        && version
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+' | '_'));
+    if !valid {
+        bail!("`{raw}` is not a valid version (expected something like `1.2.3`)");
+    }
+    Ok(version.to_string())
+}
+
+/// Set (`Some`) or remove (`None`) a harness pin, leaving the rest of config.toml untouched.
+/// Returns false if there was nothing to remove.
+pub fn write_pin(path: &Path, id: &str, version: Option<&str>) -> Result<bool> {
+    let raw = if path.exists() {
+        fs::read_to_string(path)
+            .with_context(|| format!("failed to read config file {}", path.display()))?
+    } else {
+        String::new()
+    };
+    let mut doc: toml_edit::DocumentMut = raw
+        .parse()
+        .with_context(|| format!("failed to parse TOML in {}", path.display()))?;
+
+    let not_a_table = || format!("`harnesses` in {} is not a table", path.display());
+    if version.is_some() && !doc.contains_key("harnesses") {
+        let mut parent = toml_edit::Table::new();
+        parent.set_implicit(true);
+        doc.insert("harnesses", toml_edit::Item::Table(parent));
+    }
+    let Some(harnesses) = doc.get_mut("harnesses") else {
+        return Ok(false);
+    };
+    let harnesses = harnesses.as_table_like_mut().with_context(not_a_table)?;
+    let key = harnesses
+        .iter()
+        .map(|(k, _)| k.to_string())
+        .find(|k| k.eq_ignore_ascii_case(id))
+        .unwrap_or_else(|| id.to_string());
+
+    match version {
+        Some(version) => {
+            if !harnesses.contains_key(&key) {
+                harnesses.insert(&key, toml_edit::Item::Table(toml_edit::Table::new()));
+            }
+            harnesses
+                .get_mut(&key)
+                .and_then(|h| h.as_table_like_mut())
+                .with_context(not_a_table)?
+                .insert("pin", toml_edit::value(version));
+        }
+        None => {
+            let Some(entry) = harnesses.get_mut(&key).and_then(|h| h.as_table_like_mut()) else {
+                return Ok(false);
+            };
+            if entry.remove("pin").is_none() {
+                return Ok(false);
+            }
+            if entry.is_empty() {
+                harnesses.remove(&key);
+            }
+        }
+    }
+
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .with_context(|| format!("failed to create directory {}", parent.display()))?;
+    }
+    fs::write(path, doc.to_string())
+        .with_context(|| format!("failed to write config file {}", path.display()))?;
+    Ok(true)
 }
 
 pub fn starter_config_template() -> &'static str {
@@ -232,6 +333,7 @@ exclude = []
 # [harnesses.amp]
 # method = "npm"
 # disabled = false
+# pin = "1.2.3"        # hold at an exact version (or run `agents pin amp@1.2.3`)
 
 # Or define a custom agent harness:
 # [harnesses.my-agent]

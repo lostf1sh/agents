@@ -1,9 +1,14 @@
+pub mod changelog;
 pub mod check;
 pub mod config;
 pub mod detect;
 pub mod doctor;
+pub mod history;
+pub mod install;
+pub mod manifest;
 pub mod model;
 pub mod planner;
 pub mod registry;
 pub mod runner;
+pub mod tui;
 pub mod ui;

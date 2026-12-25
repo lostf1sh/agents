@@ -4,7 +4,7 @@ use agents::detect::{
     classify_install_method, find_duplicate_path_entries, matches_version_guard, parse_version,
 };
 use agents::model::{DetectedBinary, DetectedHarness, InstallMethod};
-use agents::planner::{plan_install, plan_plugin_update, plan_update};
+use agents::planner::{MethodChoice, plan_install, plan_plugin_update, plan_update};
 use agents::registry::{
     RegistryOrigin, clear_registry_cache, load_base_registry_from, load_builtin_registry,
     load_effective_registry, parse_and_validate_registry, resolve_targets,
@@ -259,11 +259,17 @@ fn install_planner_respects_available_package_managers() {
     let aider = reg.iter().find(|h| h.id == "aider").unwrap();
 
     let pms: HashSet<String> = ["pipx".into(), "brew".into()].into_iter().collect();
-    let (method, cmd) = plan_install(aider, None, &pms).unwrap();
+    let (method, cmd) = plan_install(aider, MethodChoice::Any, None, &pms).unwrap();
     assert_eq!(method, InstallMethod::Pipx);
     assert_eq!(cmd.display_command(), "pipx install aider-chat");
 
-    let (method, cmd) = plan_install(aider, Some(InstallMethod::BrewFormula), &pms).unwrap();
+    let (method, cmd) = plan_install(
+        aider,
+        MethodChoice::Force(InstallMethod::BrewFormula),
+        None,
+        &pms,
+    )
+    .unwrap();
     assert_eq!(method, InstallMethod::BrewFormula);
     assert_eq!(cmd.display_command(), "brew install aider");
 }
@@ -380,6 +386,7 @@ fn cli_end_to_end_update_doctor_and_exclude() {
         .args(["doctor", "--json"])
         .env("PATH", &fake_path)
         .env("AGENTS_CONFIG", &cfg_path)
+        .env("AGENTS_HISTORY", tmp.path().join("history.jsonl"))
         .output()
         .unwrap();
     assert!(out.status.success());
@@ -399,6 +406,7 @@ fn cli_end_to_end_update_doctor_and_exclude() {
         .args(["update", "--json"])
         .env("PATH", &fake_path)
         .env("AGENTS_CONFIG", &cfg_path)
+        .env("AGENTS_HISTORY", tmp.path().join("history.jsonl"))
         .output()
         .unwrap();
     assert!(
@@ -423,6 +431,7 @@ fn cli_end_to_end_update_doctor_and_exclude() {
         .args(["update", "claude", "--json"])
         .env("PATH", &fake_path)
         .env("AGENTS_CONFIG", &cfg_path)
+        .env("AGENTS_HISTORY", tmp.path().join("history.jsonl"))
         .output()
         .unwrap();
     assert!(out2.status.success());
@@ -435,6 +444,7 @@ fn cli_end_to_end_update_doctor_and_exclude() {
         .args(["update", "--skip", "claude", "--json"])
         .env("PATH", &fake_path)
         .env("AGENTS_CONFIG", &cfg_path)
+        .env("AGENTS_HISTORY", tmp.path().join("history.jsonl"))
         .output()
         .unwrap();
     assert!(out3.status.success());
@@ -599,6 +609,7 @@ fn cli_version_match_doctor_fix_plugins_and_completions() {
         .args(["list", "--json"])
         .env("PATH", &fake_path)
         .env("AGENTS_CONFIG", &cfg_path)
+        .env("AGENTS_HISTORY", tmp.path().join("history.jsonl"))
         .env("AGENTS_REGISTRY_CACHE", &cache_path)
         .output()
         .unwrap();
@@ -623,6 +634,7 @@ fn cli_version_match_doctor_fix_plugins_and_completions() {
         .args(["doctor", "--fix", "--yes"])
         .env("PATH", &fake_path)
         .env("AGENTS_CONFIG", &cfg_path)
+        .env("AGENTS_HISTORY", tmp.path().join("history.jsonl"))
         .env("AGENTS_REGISTRY_CACHE", &cache_path)
         .output()
         .unwrap();
@@ -639,6 +651,7 @@ fn cli_version_match_doctor_fix_plugins_and_completions() {
         .args(["update", "pi", "--plugins", "--verbose", "--json"])
         .env("PATH", &fake_path)
         .env("AGENTS_CONFIG", &cfg_path)
+        .env("AGENTS_HISTORY", tmp.path().join("history.jsonl"))
         .env("AGENTS_REGISTRY_CACHE", &cache_path)
         .output()
         .unwrap();

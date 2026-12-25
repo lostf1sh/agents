@@ -1,4 +1,5 @@
-# Built-in AI coding agent harness registry (65 harnesses across agents, OpenClaw ecosystem, and orchestrators).
+# Built-in AI coding agent harness registry (67 harnesses across agents, OpenClaw ecosystem, and orchestrators).
+# Run scripts/sign-registry.sh after editing this file.
 # Users can override any entry or add custom harnesses in ~/.config/agents/config.toml.
 
 # =============================================================================
@@ -12,7 +13,10 @@ category = "agent"
 aliases = ["claude-code", "anthropic"]
 binaries = ["claude"]
 homepage = "https://docs.anthropic.com/en/docs/claude-code"
+changelog_repo = "anthropics/claude-code"
 version_args = ["--version"]
+version_cmd = ["install", "{version}"]
+uninstall_paths = ["~/.local/share/claude"]
 
 [harnesses.self_update]
 args = ["update"]
@@ -86,6 +90,7 @@ aliases = ["open-code"]
 binaries = ["opencode"]
 homepage = "https://opencode.ai"
 version_args = ["--version"]
+version_cmd = ["upgrade", "{version}"]
 
 [harnesses.self_update]
 args = ["upgrade"]

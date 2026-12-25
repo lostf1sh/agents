@@ -1,14 +1,16 @@
 use crate::detect::parse_version;
-use crate::model::{CheckResult, DetectedHarness, InstallMethod};
+use crate::model::{CheckResult, CommandSpec, DetectedHarness, InstallMethod};
+use crate::planner::brew_name;
+use crate::runner::run_command;
 use futures::future::join_all;
-use reqwest::Client;
+use reqwest::{Client, StatusCode};
 use semver::Version;
 use serde_json::Value;
 use std::time::Duration;
 
-fn build_http_client() -> Client {
+pub(crate) fn build_http_client(timeout_secs: u64) -> Client {
     Client::builder()
-        .timeout(Duration::from_secs(8))
+        .timeout(Duration::from_secs(timeout_secs))
         .user_agent(format!("agents-cli/{}", env!("CARGO_PKG_VERSION")))
         .build()
         .expect("reqwest client")
@@ -84,8 +86,13 @@ async fn fetch_pypi_latest(client: &Client, pkg: &str) -> Result<String, String>
         .ok_or_else(|| "missing info.version in PyPI response".to_string())
 }
 
-async fn fetch_github_latest(client: &Client, repo: &str) -> Result<String, String> {
-    let url = format!("https://api.github.com/repos/{repo}/releases/latest");
+/// GET a GitHub REST path (e.g. `repos/o/r/releases/latest`), authenticated if a token is set.
+/// `None` means 404.
+pub(crate) async fn fetch_github_json(
+    client: &Client,
+    path: &str,
+) -> Result<Option<Value>, String> {
+    let url = format!("https://api.github.com/{path}");
     let mut req = client
         .get(&url)
         .header("Accept", "application/vnd.github+json");
@@ -98,13 +105,29 @@ async fn fetch_github_latest(client: &Client, repo: &str) -> Result<String, Stri
         .send()
         .await
         .map_err(|e| format!("GitHub request failed: {e}"))?;
+    if resp.status() == StatusCode::NOT_FOUND {
+        return Ok(None);
+    }
     if !resp.status().is_success() {
+        if resp
+            .headers()
+            .get("x-ratelimit-remaining")
+            .is_some_and(|left| left == "0")
+        {
+            return Err("GitHub rate limit reached; set GITHUB_TOKEN to raise it".to_string());
+        }
         return Err(format!("GitHub API returned {}", resp.status()));
     }
-    let body: Value = resp
-        .json()
+    resp.json()
         .await
-        .map_err(|e| format!("invalid GitHub JSON: {e}"))?;
+        .map(Some)
+        .map_err(|e| format!("invalid GitHub JSON: {:#}", anyhow::Error::from(e)))
+}
+
+async fn fetch_github_latest(client: &Client, repo: &str) -> Result<String, String> {
+    let body = fetch_github_json(client, &format!("repos/{repo}/releases/latest"))
+        .await?
+        .ok_or_else(|| "no GitHub releases found".to_string())?;
     let tag = body
         .get("tag_name")
         .and_then(Value::as_str)
@@ -133,7 +156,52 @@ async fn fetch_crates_latest(client: &Client, crate_name: &str) -> Result<String
         .ok_or_else(|| "missing version in crates.io response".to_string())
 }
 
+/// Version from a formulae.brew.sh document or one `brew info --json=v2` entry.
+pub fn parse_brew_version(entry: &Value) -> Option<String> {
+    let version = entry
+        .pointer("/versions/stable")
+        .or_else(|| entry.get("version"))
+        .and_then(Value::as_str)?;
+    // Cask versions may carry a build id after a comma: `1.2.3,4567`.
+    let version = version.split(',').next()?;
+    (version != "latest").then(|| version.to_string())
+}
+
+/// Latest version Homebrew itself can install, which often trails the upstream release.
+async fn fetch_brew_latest(client: &Client, name: &str, cask: bool) -> Result<String, String> {
+    let kind = if cask { "cask" } else { "formula" };
+    let body: Value = if name.contains('/') {
+        // Third-party taps are not on formulae.brew.sh; ask the local tap checkout.
+        let args = ["info", "--json=v2", &format!("--{kind}"), name].map(str::to_string);
+        let out = run_command(&CommandSpec::direct("brew", args.to_vec()), 20).await;
+        if !out.success {
+            return Err(format!("brew info failed: {}", out.failure_summary()));
+        }
+        serde_json::from_str(&out.stdout).map_err(|e| format!("invalid brew JSON: {e}"))?
+    } else {
+        let url = format!("https://formulae.brew.sh/api/{kind}/{name}.json");
+        let resp = client
+            .get(&url)
+            .send()
+            .await
+            .map_err(|e| format!("Homebrew request failed: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("Homebrew API returned {}", resp.status()));
+        }
+        resp.json()
+            .await
+            .map_err(|e| format!("invalid Homebrew JSON: {e}"))?
+    };
+    let entry = body
+        .pointer("/formulae/0")
+        .or_else(|| body.pointer("/casks/0"))
+        .unwrap_or(&body);
+    parse_brew_version(entry).ok_or_else(|| format!("Homebrew lists no version for {name}"))
+}
+
 enum SourceKind<'a> {
+    /// `(name, is_cask)`
+    Brew(String, bool),
     Npm(&'a str),
     Pypi(&'a str),
     GitHub(&'a str),
@@ -156,6 +224,13 @@ fn preferred_sources(detected: &DetectedHarness) -> Vec<SourceKind<'_>> {
         .or(pkgs.npm.as_deref());
 
     match detected.primary.method {
+        // No upstream fallback: a version brew cannot install yet is not an available update.
+        InstallMethod::BrewFormula | InstallMethod::BrewCask => {
+            if let Some(name) = brew_name(detected) {
+                let cask = detected.primary.method == InstallMethod::BrewCask;
+                sources.push(SourceKind::Brew(name, cask));
+            }
+        }
         InstallMethod::Npm | InstallMethod::Bun | InstallMethod::Pnpm | InstallMethod::Yarn => {
             if let Some(p) = npm_pkg {
                 sources.push(SourceKind::Npm(p));
@@ -200,7 +275,7 @@ fn preferred_sources(detected: &DetectedHarness) -> Vec<SourceKind<'_>> {
 }
 
 pub async fn check_harnesses(detected: &[DetectedHarness]) -> Vec<CheckResult> {
-    let client = build_http_client();
+    let client = build_http_client(8);
     let futs = detected.iter().map(|d| {
         let client = client.clone();
         async move {
@@ -211,6 +286,9 @@ pub async fn check_harnesses(detected: &[DetectedHarness]) -> Vec<CheckResult> {
 
             for src in sources {
                 let (label, res) = match src {
+                    SourceKind::Brew(name, cask) => {
+                        ("brew", fetch_brew_latest(&client, &name, cask).await)
+                    }
                     SourceKind::Npm(pkg) => ("npm", fetch_npm_latest(&client, pkg).await),
                     SourceKind::Pypi(pkg) => ("pypi", fetch_pypi_latest(&client, pkg).await),
                     SourceKind::GitHub(repo) => {
@@ -229,8 +307,9 @@ pub async fn check_harnesses(detected: &[DetectedHarness]) -> Vec<CheckResult> {
                 }
             }
 
-            let outdated = match (&d.version, &latest_version) {
-                (Some(inst), Some(lat)) => is_outdated(inst, lat),
+            let outdated = match (&d.version, &d.spec.pin, &latest_version) {
+                (Some(inst), Some(pin), _) => Some(inst != pin),
+                (Some(inst), None, Some(lat)) => is_outdated(inst, lat),
                 _ => None,
             };
 
@@ -242,6 +321,7 @@ pub async fn check_harnesses(detected: &[DetectedHarness]) -> Vec<CheckResult> {
                 installed_version: d.version.clone(),
                 latest_version,
                 latest_source,
+                pinned: d.spec.pin.clone(),
                 outdated,
                 error: d.version_error.clone().or(last_error),
             }

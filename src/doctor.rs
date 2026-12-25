@@ -1,8 +1,6 @@
 use crate::detect::find_duplicate_path_entries;
-use crate::model::{
-    CommandSpec, DetectedBinary, DetectedHarness, Diagnostic, FixAction, InstallMethod, Severity,
-};
-use crate::planner::plan_update;
+use crate::model::{DetectedHarness, Diagnostic, FixAction, Severity};
+use crate::planner::{package_uninstall_command, plan_update};
 use crate::runner::run_command;
 use anyhow::{Context, Result, bail};
 use std::fs;
@@ -42,8 +40,7 @@ pub fn diagnose(detected: &[DetectedHarness], path_entries: &[PathBuf]) -> Vec<D
             );
             let mut fix = None;
             if !harness.shadowed.is_empty()
-                && let Some(cmd) =
-                    uninstall_command(&harness.primary, harness.spec.packages.npm.as_deref())
+                && let Some(cmd) = package_uninstall_command(&harness.spec, &harness.primary)
             {
                 hint = format!(
                     "Primary `{}` install is broken while another copy exists at {}. Consider removing the broken one: `{}`",
@@ -83,7 +80,7 @@ pub fn diagnose(detected: &[DetectedHarness], path_entries: &[PathBuf]) -> Vec<D
             } else {
                 &harness.shadowed[0]
             };
-            let cmd = uninstall_command(target_to_remove, harness.spec.packages.npm.as_deref());
+            let cmd = package_uninstall_command(&harness.spec, target_to_remove);
             let hint = cmd
                 .as_ref()
                 .map(|c| {
@@ -125,6 +122,7 @@ pub fn diagnose(detected: &[DetectedHarness], path_entries: &[PathBuf]) -> Vec<D
         }
 
         if !harness.primary.broken_symlink
+            && harness.held_pin().is_none()
             && let Err(e) = plan_update(harness)
         {
             diags.push(Diagnostic {
@@ -164,51 +162,22 @@ pub async fn apply_fix(action: &FixAction) -> Result<String> {
                 .with_context(|| format!("failed to remove {}", path.display()))?;
             Ok(format!("removed {}", path.display()))
         }
+        FixAction::RemoveDir { path } => {
+            fs::remove_dir_all(path)
+                .with_context(|| format!("failed to remove {}", path.display()))?;
+            Ok(format!("removed {}", path.display()))
+        }
         FixAction::RunCommand { command } => {
             let out = run_command(command, 120).await;
             if out.success {
                 Ok(format!("ran `{}`", command.display_command()))
             } else {
-                let err = if !out.stderr.is_empty() {
-                    out.stderr
-                } else {
-                    out.stdout
-                };
-                bail!("`{}` failed: {err}", command.display_command());
+                bail!(
+                    "`{}` failed: {}",
+                    command.display_command(),
+                    out.failure_summary()
+                );
             }
         }
-    }
-}
-
-fn uninstall_command(bin: &DetectedBinary, fallback_npm_pkg: Option<&str>) -> Option<CommandSpec> {
-    let pkg = bin.detected_package.as_deref().or(fallback_npm_pkg);
-    match bin.method {
-        InstallMethod::Bun => {
-            pkg.map(|p| CommandSpec::direct("bun", vec!["remove".into(), "-g".into(), p.into()]))
-        }
-        InstallMethod::Npm => {
-            pkg.map(|p| CommandSpec::direct("npm", vec!["uninstall".into(), "-g".into(), p.into()]))
-        }
-        InstallMethod::Pnpm => {
-            pkg.map(|p| CommandSpec::direct("pnpm", vec!["remove".into(), "-g".into(), p.into()]))
-        }
-        InstallMethod::Yarn => pkg
-            .map(|p| CommandSpec::direct("yarn", vec!["global".into(), "remove".into(), p.into()])),
-        InstallMethod::BrewFormula => bin
-            .detected_package
-            .as_deref()
-            .map(|p| CommandSpec::direct("brew", vec!["uninstall".into(), p.into()])),
-        InstallMethod::BrewCask => bin.detected_package.as_deref().map(|p| {
-            CommandSpec::direct("brew", vec!["uninstall".into(), "--cask".into(), p.into()])
-        }),
-        InstallMethod::Uv => bin
-            .detected_package
-            .as_deref()
-            .map(|p| CommandSpec::direct("uv", vec!["tool".into(), "uninstall".into(), p.into()])),
-        InstallMethod::Pipx => bin
-            .detected_package
-            .as_deref()
-            .map(|p| CommandSpec::direct("pipx", vec!["uninstall".into(), p.into()])),
-        _ => None,
     }
 }

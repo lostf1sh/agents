@@ -1,8 +1,12 @@
+use crate::changelog::ReleaseNotes;
+use crate::history::{HistoryAction, HistoryEntry};
 use crate::model::{
     CheckResult, DetectedHarness, Diagnostic, HarnessSpec, Severity, UpdateOutcome, UpdateStatus,
 };
+use crate::registry::RegistryChange;
 use console::style;
 use std::collections::HashMap;
+use std::fmt::Write;
 use std::path::Path;
 
 pub fn shorten_home(path: &Path) -> String {
@@ -87,6 +91,9 @@ fn print_detected_row(d: &DetectedHarness) {
     if d.spec.disabled {
         notes.push_str(&format!(" {}", style("[excluded]").dim()));
     }
+    if let Some(pin) = &d.spec.pin {
+        notes.push_str(&format!(" {}", style(format!("[pinned {pin}]")).cyan()));
+    }
     if let Some(err) = &d.version_error {
         let short = truncate(err, 52);
         notes.push_str(&format!(" {}", style(format!("({short})")).red()));
@@ -167,6 +174,12 @@ pub fn print_check(results: &[CheckResult]) {
         let inst = r.installed_version.as_deref().unwrap_or("-");
         let lat = r.latest_version.as_deref().unwrap_or("-");
         let status = match r.outdated {
+            Some(true) if r.pinned.is_some() => {
+                outdated_count += 1;
+                let pin = r.pinned.as_deref().unwrap_or_default();
+                format!("{}", style(format!("not at pin {pin}")).yellow().bold())
+            }
+            Some(false) if r.pinned.is_some() => format!("{}", style("pinned").cyan()),
             Some(true) => {
                 outdated_count += 1;
                 let src = r
@@ -406,4 +419,123 @@ fn truncate(s: &str, max: usize) -> String {
         let cut: String = s.chars().take(max.saturating_sub(1)).collect();
         format!("{cut}…")
     }
+}
+
+/// `5m ago`-style age of a unix timestamp.
+fn format_age(at: u64, now: u64) -> String {
+    let secs = now.saturating_sub(at);
+    match secs {
+        0..60 => "just now".to_string(),
+        60..3_600 => format!("{}m ago", secs / 60),
+        3_600..86_400 => format!("{}h ago", secs / 3_600),
+        _ => format!("{}d ago", secs / 86_400),
+    }
+}
+
+pub fn print_history(newest_first: &[HistoryEntry], now: u64) {
+    if newest_first.is_empty() {
+        println!("{} No version changes recorded yet.", style("!").yellow());
+        return;
+    }
+    println!(
+        "{:<10} {:<16} {:<10} {:<11} {}",
+        style("WHEN").bold().dim(),
+        style("ID").bold().dim(),
+        style("ACTION").bold().dim(),
+        style("METHOD").bold().dim(),
+        style("VERSION").bold().dim()
+    );
+    for e in newest_first {
+        let from = e.from.as_deref();
+        let change = match (e.action, from, e.to.as_deref()) {
+            (HistoryAction::Uninstall, from, _) => from.unwrap_or("unknown").to_string(),
+            (_, Some(from), Some(to)) => format!("{from} -> {}", style(to).green()),
+            (_, None, Some(to)) => style(to).green().to_string(),
+            (_, from, None) => {
+                format!("{} -> {}", from.unwrap_or("unknown"), style("broken").red())
+            }
+        };
+        println!(
+            "{:<10} {:<16} {:<10} {:<11} {change}",
+            style(format_age(e.at, now)).dim(),
+            style(&e.harness_id).cyan().bold(),
+            e.action,
+            style(e.method.as_str()).magenta()
+        );
+    }
+}
+
+pub fn print_changelog(name: &str, from: &str, releases: &[ReleaseNotes]) {
+    if releases.is_empty() {
+        println!(
+            "{} No {name} releases found after {from}.",
+            style("·").dim()
+        );
+        return;
+    }
+    let mut out = String::new();
+    for release in releases {
+        let date = release
+            .published_at
+            .as_deref()
+            .and_then(|d| d.split('T').next())
+            .unwrap_or_default();
+        let _ = writeln!(
+            out,
+            "{} {} {}",
+            style(format!("{name} {}", release.version)).bold().green(),
+            style(date).dim(),
+            style(&release.url).dim()
+        );
+        let notes = if release.notes.is_empty() {
+            "(no release notes)"
+        } else {
+            &release.notes
+        };
+        for line in notes.lines() {
+            // Release notes are remote text; keep escape sequences out of the terminal.
+            let line: String = line
+                .chars()
+                .filter(|c| !c.is_control() || *c == '\t')
+                .collect();
+            let _ = writeln!(out, "  {line}");
+        }
+        out.push('\n');
+    }
+    let _ = writeln!(
+        out,
+        "{} {} release(s) after {from}.",
+        style("Summary:").bold(),
+        releases.len()
+    );
+    // Long enough to be piped into a pager, which may close the pipe before the end.
+    let _ = std::io::Write::write_all(&mut std::io::stdout(), out.as_bytes());
+}
+
+/// Command changes grouped by harness, one `field: old -> new` pair per change.
+pub fn format_registry_changes(changes: &[RegistryChange]) -> String {
+    let mut out = String::new();
+    let mut current = "";
+    for change in changes {
+        if change.harness_id != current {
+            current = &change.harness_id;
+            let _ = writeln!(out, "{}", style(current).cyan().bold());
+        }
+        let _ = writeln!(out, "  {}", style(&change.field).dim());
+        if let Some(old) = &change.old {
+            let _ = writeln!(
+                out,
+                "    {}",
+                style(format!("- {}", old.escape_debug())).red()
+            );
+        }
+        if let Some(new) = &change.new {
+            let _ = writeln!(
+                out,
+                "    {}",
+                style(format!("+ {}", new.escape_debug())).green()
+            );
+        }
+    }
+    out
 }
